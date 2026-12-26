@@ -32,9 +32,12 @@ This makes one pack file (`.tar.gz`) holding the project's memory folder, the ro
 
 ## 1. Project root and options
 
-Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints `root=<path>` and `source=pointer` or `source=start`; `<root>` is the `root` value. If `<root>` is not `<start>`, tell the user: "This session was started in `<start>`; its memory belongs to the project at `<root>`." Say that the pack will hold that project's memory, `CLAUDE.md` and chats, and ask whether to pack `<root>`.
+Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints `root=<path>` and `source=pointer` or `source=start`; `<root>` is the `root` value. If `<root>` is not `<start>`, tell the user: "This session was started in `<start>`; its memory belongs to the project at `<root>`." Then ask which folder is the project to pack: `<root>`, or `<start>`, the folder this session was started in. Say that the pack will hold that folder's memory, `CLAUDE.md` and chats.
 
-> **STOP** (only if `<root>` is not `<start>`). Wait for the answer. Go on only on a clear yes; on anything else, end the run (nothing was written).
+> **STOP** (only if `<root>` is not `<start>`). Then, by the answer:
+> - `<root>`: go on with `<root>`.
+> - `<start>`: use `<start>` as `<root>` from here on, and go on.
+> - anything else, or no clear answer: end the run; nothing was written.
 
 The arguments given to this command (they may be empty): "$ARGUMENTS".
 

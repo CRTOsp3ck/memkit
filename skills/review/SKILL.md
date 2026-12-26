@@ -46,7 +46,7 @@ This keeps the project's memory folder, `<root>/.claude/memory/`, in order. Firs
 4. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. A line `.` means `<root>` is a git repo.
 5. Tell the user the root, that its memory folder is set up, and the area to review if `<only>` is given. If `<root>` came from `find-root`, it printed `source=pointer`, and `<root>` is not `<start>`, say: "This session was started in `<start>`; its memory belongs to the project at `<root>`." Ask if this is the right project.
 
-> **STOP.** Change nothing until the user confirms. If they name another root, use it as `<root>` and start again at step 1.2.
+> **STOP.** Change nothing until the user confirms. If they name another folder as the root, run `find-root` on it (put `<start>/` in front of a relative path), take its `root` value as `<root>`, and start again at step 1.2.
 
 ## 2. Keep memkit files out of git
 

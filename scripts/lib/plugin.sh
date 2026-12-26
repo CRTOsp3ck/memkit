@@ -44,24 +44,33 @@ mk_user_setting() {
   printf '%s=%s\n' "$1" "$(_mk_json_value "$(_mk_config_dir)/settings.json" "$1")"
 }
 
-# mk_find_root <start>: CLI "find-root". Prints root=<path> and source=pointer|start. When
-# <start>/.claude/settings.local.json holds an autoMemoryDirectory that ends in /.claude/memory (a "~/" at the
-# front means the home folder) and that folder exists, the root is that value without /.claude/memory
-# (source=pointer); otherwise the root is <start> (source=start). Same best-effort read as user-setting.
+# mk_find_root <start>: CLI "find-root". Prints root=<path> and source=pointer|start, the path in the plain
+# form `cd && pwd` gives (no trailing slash, no "." or ".." parts). When <start>/.claude/settings.local.json
+# holds an autoMemoryDirectory that is absolute (a "~/" at the front means the home folder), ends in
+# /.claude/memory and names an existing folder, the root is that folder's parent's parent (source=pointer),
+# unless that is the home folder or a folder above it. Otherwise the root is <start> (source=start). When the
+# pointer's root is the start folder itself, <start>'s own spelling is printed, so the two compare equal.
+# Same best-effort read as user-setting.
 mk_find_root() {
   [ $# -eq 1 ] || { echo "usage: memkit.sh find-root <start-folder>" >&2; return 2; }
-  local start v
-  start=$(mk_abs_path "$1")
-  while [ "${#start}" -gt 1 ] && [[ $start == */ ]]; do start="${start%/}"; done
-  [ -d "$start" ] || { echo "memkit: not a folder: $start" >&2; return 2; }
+  local start v base root home
+  start=$(CDPATH= cd -- "$1" 2>/dev/null && pwd) || { echo "memkit: not a folder: $1" >&2; return 2; }
   v=$(_mk_json_value "$start/.claude/settings.local.json" autoMemoryDirectory)
   case "$v" in "~/"*) v="$HOME/${v#\~/}" ;; esac
   while [ "${#v}" -gt 1 ] && [[ $v == */ ]]; do v="${v%/}"; done
-  if [ -d "$v" ]; then
-    case "$v" in
-      ?*/.claude/memory) printf 'root=%s\nsource=pointer\n' "${v%/.claude/memory}"; return 0 ;;
-      ?*\\.claude\\memory) printf 'root=%s\nsource=pointer\n' "${v%\\.claude\\memory}"; return 0 ;;
-    esac
+  base=""
+  case "$v" in
+    /*/.claude/memory|[A-Za-z]:[/\\]*/.claude/memory) base="${v%/.claude/memory}" ;;
+    /*\\.claude\\memory|[A-Za-z]:[/\\]*\\.claude\\memory) base="${v%\\.claude\\memory}" ;;
+  esac
+  if [ -n "$base" ] && [ -d "$v" ] && root=$(CDPATH= cd -- "$base" 2>/dev/null && pwd); then
+    home=$(CDPATH= cd -- "$HOME" 2>/dev/null && pwd)
+    # The home folder, or a folder above it, is never a project root taken from a pointer.
+    if [ -z "$home" ] || ! _mk_inside_into "$root" "$home"; then
+      [ "$root" -ef "$start" ] && root="$start"
+      printf 'root=%s\nsource=pointer\n' "$root"
+      return 0
+    fi
   fi
   printf 'root=%s\nsource=start\n' "$start"
 }

@@ -43,7 +43,13 @@ Tell the user at the start: Claude Code may ask them to allow memkit's script co
 
 ## 1. Project root and pack
 
-1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints `root=<path>` and `source=pointer` or `source=start`; `<root>` is the `root` value. If `<root>` is not `<start>`, tell the user: "This session was started in `<start>`; its memory belongs to the project at `<root>`." Chats can only be placed right from a session started in the project root, so ask them to start Claude Code in `<root>` and run `/memkit:import <pack>` there. End the run; nothing was changed.
+1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints `root=<path>` and `source=pointer` or `source=start`; `<root>` is the `root` value. If `<root>` is not `<start>`, tell the user: "This session was started in `<start>`; its memory belongs to the project at `<root>`." Then ask which folder is the project to import into: `<root>`, or `<start>`, the folder this session was started in.
+
+> **STOP** (only if `<root>` is not `<start>`). Then, by the answer:
+> - `<root>`: chats can only be placed right from a session started in the project root, so ask the user to start Claude Code in `<root>` and run `/memkit:import` with the pack again there. End the run; nothing was changed.
+> - `<start>`: use `<start>` as `<root>` from here on, and go on.
+> - anything else, or no clear answer: end the run; nothing was changed.
+
 2. If "$ARGUMENTS" is empty, ask the user for the path of the pack file.
 
 > **STOP** (only if you asked for the path). Wait for the path. Do nothing else until they give it.

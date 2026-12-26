@@ -40,13 +40,13 @@ Tell the user at the start: Claude Code will ask them to allow memkit's script c
 
 ## 1. Project root and child repos
 
-1. The argument given to this command (it may be empty): "$ARGUMENTS". If it is not empty, `<root>` is that argument; if it is relative, take it from `<start>`. If it is empty, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints `root=<path>` and `source=pointer` or `source=start`; `<root>` is the `root` value.
+1. The argument given to this command (it may be empty): "$ARGUMENTS". Run `find-root` on the folder to start from: with no argument, `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`; with an absolute path, `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<argument>"`; with a relative path, `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<start>/<argument>"`. It prints `root=<path>` (a full path) and `source=pointer` or `source=start`. `<root>` is the `root` value: use only that, never the argument as typed.
 2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` to learn `<projects>`. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. It prints one path per line, relative to `<root>`. A line `.` means `<root>` is itself a git repo; every other line is a child repo.
-3. Tell the user: the root, whether it is a git repo, and the child repos. If `<root>` came from `find-root`, it printed `source=pointer`, and `<root>` is not `<start>`, say: "This session was started in `<start>`; its memory belongs to the project at `<root>`." If `<start>` is not `<root>`, add that setup works best from a session started at `<root>`, and offer to stop so they can do that. Ask:
+3. Tell the user: the root, whether it is a git repo, and the child repos. If `find-root` printed `source=pointer` and `<root>` is not the folder you gave it, say so: with no argument, "This session was started in `<start>`; its memory belongs to the project at `<root>`."; with an argument, "`<the folder you gave it>` keeps its memory in the project at `<root>`." If `<start>` is not `<root>`, add that setup works best from a session started at `<root>`, and offer to stop so they can do that. Ask:
    - Is this the right root and the right set of repos?
    - Do you start Claude in any other subfolder that should use this memory?
 
-> **STOP.** Change nothing until the user confirms. If they give another root, use it as `<root>` and start again at step 1.2.
+> **STOP.** Change nothing until the user confirms. If they give another folder as the root, run `find-root` on it as in step 1.1 (put `<start>/` in front of a relative path), take its `root` value as `<root>`, and start again at step 1.2.
 
 ## 2. Keep memkit files out of git
 
@@ -67,7 +67,12 @@ Do this before anything is created or changed. It is safe to run again, and work
 
 ## 4. Pointers
 
-The pointer is the key `"autoMemoryDirectory": "<memory>"` (the absolute path). Before changing anything, note whether `<start>/.claude/settings.local.json` already holds this exact key and value; steps 5 and 10 need it. If it does, but a memkit command earlier in this conversation wrote it there, note it as not there: this session started before it was written.
+The pointer is the key `"autoMemoryDirectory": "<memory>"` (the absolute path). Before changing anything, note what `<start>/.claude/settings.local.json` holds; steps 5 and 10 need the note:
+
+- `there`: it already holds this exact key and value. If it does, but it was written earlier in this conversation (by you, in this or an earlier `/memkit:setup` or `/memkit:import` run), note it as not there: this session started before it was written.
+- `not there`: anything else (no file, no key, or another value).
+
+The STOP below can change the note to `kept another value`.
 
 1. Write the pointer into `.claude/settings.local.json` of: `<root>`; each child repo other than `.` (`<root>/<repo>`); each extra subfolder the user named in step 1. For each file:
    - missing: Write `{ "autoMemoryDirectory": "<memory>" }` as formatted JSON;
@@ -75,7 +80,7 @@ The pointer is the key `"autoMemoryDirectory": "<memory>"` (the absolute path). 
    - present with this value: leave it;
    - present with another value: show both values and ask whether to change it.
 
-> **STOP** (only if a file holds another value). Wait for the answer for each such file. If the user says change it, run the same `backup` command first, then Edit. Otherwise leave the file as it is.
+> **STOP** (only if a file holds another value). Wait for the answer for each such file. If the user says change it, run the same `backup` command first, then Edit. Otherwise leave the file as it is; if that file is `<start>/.claude/settings.local.json`, change the step 4 note to `kept another value`.
 
 2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" user-setting blockReadsOutsideWorkingDirectories`. If it prints `blockReadsOutsideWorkingDirectories=true`, tell the user that sessions started in a child repo will not see project memory.
 3. Tell the user that a session started in any other subfolder that is not a git repo keeps its own hidden memory (a known limit).
@@ -85,8 +90,9 @@ The pointer is the key `"autoMemoryDirectory": "<memory>"` (the absolute path). 
 Your own context for this session names the folder your auto memory is kept in. Compare that path with `<memory>`.
 
 - **Same:** go on to step 6.
-- **Different (or no folder named), and step 4 noted the pointer as not there:** do step 9 (Device record). Then end the run. Tell the user, in plain words: the memory folder and the pointers are in place; to draw up the map and bring old memories in, start a new Claude Code session in `<root>` and run `/memkit:setup` again there; the reason is that Claude Code lets memkit write memory files without asking each time only in a session that started with the pointer already in place. Also list every file created or changed and every backup made. Do nothing else in this run.
-- **Different (or no folder named), and step 4 noted the pointer as already there:** Claude Code on this device is not using the setting (step 10 gives the level). Tell the user, once: Claude Code will ask permission for each file memkit writes under `.claude/`. Then go on to step 6.
+- **Different (or no folder named), and the step 4 note is `not there`:** do step 9 (Device record). Then end the run. Tell the user, in plain words: the memory folder and the pointers are in place; to draw up the map and bring old memories in, start a new Claude Code session in `<root>` and run `/memkit:setup` again there; the reason is that Claude Code lets memkit write memory files without asking each time only in a session that started with the pointer already in place. Also list every file created or changed and every backup made. Do nothing else in this run.
+- **Different (or no folder named), and the step 4 note is `there`:** Claude Code on this device is not using the setting (step 10 gives the level). Tell the user, once: Claude Code will ask permission for each file memkit writes under `.claude/`. Then go on to step 6.
+- **Different (or no folder named), and the step 4 note is `kept another value`:** sessions started in `<start>` use the other memory folder, by the user's choice (step 10 gives the level). Tell the user, once: Claude Code will ask permission for each file memkit writes under `.claude/`. Then go on to step 6.
 
 ## 6. The map (only if step 3.2 found no map)
 
@@ -150,9 +156,9 @@ Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" project-id "<root>"`. It writes t
 Your own context for this session names the folder your auto memory is kept in. Compare that path with `<memory>`.
 
 - **Same:** the level is `Full`.
-- **Different (or no folder named), and step 4 (Pointers) noted the pointer as already there:** the level is `Chats plus read-only memory`. Say: "Claude Code on this device is not using the project memory folder, so chats still pack, unpack and reopen, the memory folder still travels with the project and can be read through `CLAUDE.md`, but new memories are saved to Claude Code's own hidden folder until setup sorts them in."
-- **Different, step 4 (Pointers) noted the pointer as not there, and `<start>`'s file holds it now:** say the level will show when `/memkit:setup` is run again in a new session.
-- **Different, and `<start>` has no pointer:** say sessions started in `<start>` keep their own hidden memory; run setup from `<root>` to see the level.
+- **Different (or no folder named), and the step 4 (Pointers) note is `there`:** the level is `Chats plus read-only memory`. Say: "Claude Code on this device is not using the project memory folder, so chats still pack, unpack and reopen, the memory folder still travels with the project and can be read through `CLAUDE.md`, but new memories are saved to Claude Code's own hidden folder until setup sorts them in."
+- **Different (or no folder named), and the step 4 (Pointers) note is `kept another value`:** the level is `Chats plus read-only memory` for sessions started in `<start>`. Say: "The settings of `<start>` point Claude Code at another memory folder, by your choice, so new memories from sessions started there are saved in that folder, and the project memory folder is only read, through `CLAUDE.md`."
+- **Different (or no folder named), and the step 4 (Pointers) note is `not there`:** if `<start>/.claude/settings.local.json` now holds the pointer, say the level will show when `/memkit:setup` is run again in a new session. Otherwise (no pointer was written for `<start>`), say sessions started in `<start>` keep their own hidden memory, and to run setup from `<root>` to see the level.
 
 ## 11. Report
 
