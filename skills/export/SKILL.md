@@ -1,0 +1,70 @@
+---
+name: export
+description: Pack this project's memory, CLAUDE.md and chats into one file, to carry to another device.
+argument-hint: [--since YYYY-MM-DD] [--out dir]
+disable-model-invocation: true
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" *)
+---
+
+# memkit export
+
+This makes one pack file (`.tar.gz`) holding the project's memory folder, the root `CLAUDE.md`, and every chat of the project root and its child repos. `/memkit:import` unpacks it on the other device. The folder this session started in is the one packed, so it must be the project root. Follow the steps in order. Where a step says **STOP**, end your turn and wait for the user's answer.
+
+## Names used below
+
+- `<root>`: `${CLAUDE_PROJECT_DIR}`, the folder this session started in, as an absolute path with no trailing slash.
+- `<projects>`: what `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` prints. Claude Code's hidden chat folders are inside it.
+
+## Rules for the whole run
+
+- Run every script command exactly as written here, one command per Bash call: no `cd`, no pipes, no `&&`. Always quote paths.
+- Never open, read or print a chat file. You need only the script's output.
+- If a script command is refused, stop and tell the user to start a new Claude session at the project root and run `/memkit:export` there.
+
+**Never:**
+
+- delete, move or change anything under `<projects>` (the script only reads it);
+- create, change or delete any `.gitignore`;
+- change any user setting;
+- write over an existing file in `<root>/.claude/memory`;
+- upload, send or share the pack, or offer to. Moving it to the other device is the user's job.
+
+## 1. Options
+
+The arguments given to this command (they may be empty): "$ARGUMENTS".
+
+- Pass on only `--since YYYY-MM-DD` and `--out <dir>`, each value in quotes. For `--out`, a relative folder is taken from `<root>`; make it absolute.
+- Anything else in the arguments is the user's own words, not an option: read it as part of their request (see step 3).
+
+## 2. Keep memkit files out of git
+
+Export writes `<root>/.claude/memkit.local`. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. If it prints a line `.` (`<root>` is itself a git repo), run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" git-exclude "<root>" .claude/settings.local.json .claude/memory/ .claude/memkit.local .claude/memkit-backups/`. It is safe to run again.
+
+## 3. Chats from a moved folder (only if the user asked)
+
+Do this step only if the user has said, here or earlier in this conversation, that some of the project's chats were made in a folder that has since been moved or renamed. Otherwise go to step 4.
+
+1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir`, then `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" discover "<root>"`. Each row is a group (the folder relative to `<root>`; `.` is the root), a tab, and a hidden folder name. These are already included.
+2. Ask the user for the old path if they have not given it. A hidden folder's name is the folder's absolute path with every character that is not a letter or a digit turned into `-` (`/Users/me/old ws` becomes `-Users-me-old-ws`). List the folder names in `<projects>` with the Glob tool (names only; do not open anything) and pick those that match the old path or a folder inside it.
+3. Show the user what `discover` found, the extra hidden folders you picked, and the group each should go into: `.` for chats of the old root, or the child repo's relative path for chats of an old child repo.
+
+> **STOP.** Wait until the user confirms or corrects the list. Add one `--extra "<hidden folder>"` for each folder going into `.`, or `--extra "<hidden folder>=<group>"` for any other group.
+
+## 4. Make the pack
+
+Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" export "<root>"`, followed by the options from step 1 and any `--extra` options from step 3.
+
+- **Exit 0:** stdout has `pack=<path>`, one `group=<group>`, a tab, a count line per group, `chats_total=<n>` and `memory_files=<n>`. Any `memkit: chat folder not found` or `memkit: skipped a symbolic link` line on stderr is a thing left out: report it.
+- **Exit 2:** an option is wrong (the message says which). Tell the user and stop.
+- **Any other exit:** show the message. No pack was written. Stop.
+
+## 5. Report
+
+Tell the user, briefly:
+
+- the folder packed (`<root>`) and where the pack is (`pack`);
+- the chats per group (`.` is the project root; other groups are child repos), `chats_total`, and `memory_files`; if `--since` was used, that only chats changed since that date are in it;
+- anything left out (step 4);
+- to carry it to the other device themselves and run `/memkit:import <pack>` in a Claude session started in the project root there;
+- this warning, word for word: "This pack holds your Claude account id, your organisation id, and everything pasted into these chats. Keep it on your own devices. Do not share it."
+- this, in one sentence: whether to move chats between a work device and a personal one is their call, under their employer's rules.

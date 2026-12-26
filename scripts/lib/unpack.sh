@@ -136,7 +136,7 @@ _mk_u_key() {
 # _mk_import_run <pack> <root> <un> <session-id> <maps> <other-ok>
 _mk_import_run() {
   local pack="$1" root="$2" un="$3" sid="$4" maps="$5" other_ok="$6"
-  local manifest="$un/memkit-pack/manifest.txt" pid local_id="" rootf rc claude memout k
+  local manifest="$un/memkit-pack/manifest.txt" pid local_id="" rootf rc claude memout k own=""
   local mem_added mem_same mem_in mem_amb
   MK_U_ADDED=0 MK_U_SKIPPED=0 MK_U_REPLACED=0 MK_U_CONFLICT=0 MK_U_RISK=0
   MK_U_BACKUP="$root/.claude/memkit-backups/$(date +%Y%m%d-%H%M%S)"
@@ -147,6 +147,7 @@ _mk_import_run() {
     local_id=$(mk_project_id "$root") || return 1
     if [ "$local_id" != "$pid" ] && [ "$other_ok" != 1 ]; then
       echo "memkit: this pack is from a different project. Run the import again with --other-project-ok if you are sure." >&2
+      printf 'source_root=%s\n' "$(_mk_u_key "$(cat "$manifest")" source_root)"
       return 3
     fi
   fi
@@ -177,6 +178,9 @@ _mk_import_run() {
     "$claude" "$MK_U_PENDING" "$MK_U_RISK" "$MK_U_PERIOD"
   printf 'pack_claude_version=%s\npack_account=%s\n' \
     "$(_mk_u_key "$(cat "$manifest")" claude_version)" "$(_mk_u_key "$(cat "$manifest")" account)"
+  [ -z "$sid" ] || own="$(mk_projects_dir)/$rootf/$sid.jsonl"
+  printf 'local_claude_version=%s\nlocal_account=%s\n' \
+    "$(_mk_chat_stamp "$own" version)" "$(_mk_chat_stamp "$own" accountUuid)"
 }
 
 # mk_import <pack> <root> [--session-id <id>] [--group-map <group>=<target>|<group>=skip]... [--other-project-ok]

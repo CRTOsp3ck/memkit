@@ -22,6 +22,13 @@ EOF2
   return 0
 }
 
+# _mk_chat_stamp <chat-file> <key>: first "<key>":"<value>" in a chat file (version, accountUuid), or empty.
+# Export uses it for the manifest; import uses it for this device's own session.
+_mk_chat_stamp() {
+  [ -f "$1" ] || return 0
+  grep -o "\"$2\":\"[^\"]*\"" "$1" | head -n 1 | sed "s/^\"$2\":\"//; s/\"\$//"
+}
+
 # _mk_pack_chats <stage> <folder-path> <group> <ref-file>
 # Copies the chats of one hidden folder into the numbered folder of its group.
 # Only <id>.jsonl files and their <id>/ side folders are packed.
@@ -103,8 +110,8 @@ EOF3
     fi
   done
   if [ -n "$newest" ]; then
-    version=$(grep -o '"version":"[^"]*"' "$newest" | head -n 1 | sed 's/^"version":"//; s/"$//')
-    account=$(grep -o '"accountUuid":"[^"]*"' "$newest" | head -n 1 | sed 's/^"accountUuid":"//; s/"$//')
+    version=$(_mk_chat_stamp "$newest" version)
+    account=$(_mk_chat_stamp "$newest" accountUuid)
   fi
 
   {

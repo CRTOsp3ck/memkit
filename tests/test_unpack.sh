@@ -83,3 +83,19 @@ test_import_merges_memory() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r"
                          assert_eq LOCAL "$(cat "$r/.claude/memory/promo/recon.md")"; assert_file "$r/.claude/memory/promo/recon.incoming.md"
                          assert_eq 1 "$(find "$r/.claude/memkit-backups" -path '*/memory/promo/recon.md' | wc -l | tr -d ' ')"
                          assert_eq 0 "$(find "$r/.claude/memkit-backups" -path '*/memory/memory/*' | wc -l | tr -d ' ')"; }
+test_import_reports_local_version_and_account() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live
+                         out=$(mk_import "$PACK" "$r" --session-id live)
+                         assert_contains "$out" "local_claude_version=2.1.358"; assert_contains "$out" "local_account=acct-test"
+                         assert_contains "$out" "pack_claude_version=2.1.358"; assert_contains "$out" "pack_account=acct-test"; }
+test_import_local_version_empty_without_session() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live
+                         out=$(mk_import "$PACK" "$r")
+                         assert_eq "local_claude_version=" "$(printf '%s\n' "$out" | grep '^local_claude_version=')"
+                         assert_eq "local_account=" "$(printf '%s\n' "$out" | grep '^local_account=')"; }
+test_import_local_version_empty_when_absent() { src; fx_new; r=$(fx_project ws repo); d="$(mk_projects_dir)/$(mk_slug "$r")"
+                         mkdir -p "$d"; echo '{"type":"user","sessionId":"live"}' > "$d/live.jsonl"
+                         out=$(mk_import "$PACK" "$r" --session-id live)
+                         assert_eq "local_claude_version=" "$(printf '%s\n' "$out" | grep '^local_claude_version=')"
+                         assert_eq "local_account=" "$(printf '%s\n' "$out" | grep '^local_account=')"; }
+test_import_other_project_prints_source_root() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live; mk_project_id "$r" >/dev/null
+                         out=$(mk_import "$PACK" "$r" --session-id live 2>/dev/null); assert_contains "$out" "source_root=/"
+                         assert_contains "$out" "/ws"; }
