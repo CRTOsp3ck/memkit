@@ -1,0 +1,136 @@
+---
+name: setup
+description: Set up structured, in-project memory for this project on this device.
+argument-hint: [project-root]
+disable-model-invocation: true
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" *)
+---
+
+# memkit setup
+
+This sets up the project's memory in `<root>/.claude/memory/`, filed by area, copies old memories into it, and points Claude Code on this device at it. Follow the steps in order. Where a step says **STOP**, end your turn and wait for the user's answer.
+
+## Names used below
+
+- `<root>`: the project root (step 1), as an absolute path with no trailing slash.
+- `<memory>`: `<root>/.claude/memory`.
+- `<projects>`: what `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` prints. Claude Code's hidden folders are inside it. Old memories for a hidden folder `<hidden>` are the `.md` files in `<projects>/<hidden>/memory/` (a flat folder; list it with the Glob tool; its `MEMORY.md` is an index, not a memory).
+- `<config>`: the folder that holds `<projects>`. User settings are in `<config>/settings.json`.
+- `<start>`: `${CLAUDE_PROJECT_DIR}`, the folder this session started in.
+
+## Rules for the whole run
+
+- Run every script command exactly as written here, one command per Bash call: no `cd`, no pipes, no `&&`. Always quote paths.
+- Inside `<memory>`, use only the script and the Read, Write and Edit tools. No other shell commands there (`ls`, `cat`, `cp`, `mkdir`), except the one `rm` in step 4.
+- If a script command is refused, stop and tell the user to start a new Claude session at `<root>` and run `/memkit:setup` there.
+- Edit JSON only with Read then Edit (or Write when the file does not exist). Never replace a `settings.local.json`: add the key and keep every other key as it was. If a file is not valid JSON, do not touch it; tell the user.
+
+**Never:**
+
+- delete, move or change anything under `<projects>` (you only read it);
+- change a `CLAUDE.md` inside a child repo;
+- create, change or delete any `.gitignore`;
+- change the root `CLAUDE.md` without a diff the user has approved;
+- change `<config>/settings.json` or any other user setting;
+- delete a memory, except an `.incoming.md` copy after its merge is approved (step 4).
+
+## 1. Project root and child repos
+
+1. The argument given to this command (it may be empty): "$ARGUMENTS". `<root>` is that argument if it is not empty, else `<start>`. If it is relative, take it from `<start>`.
+2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` to learn `<projects>`. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. It prints one path per line, relative to `<root>`. A line `.` means `<root>` is itself a git repo; every other line is a child repo.
+3. Tell the user: the root, whether it is a git repo, and the child repos. If `<start>` is not `<root>`, add that setup works best from a session started at `<root>`, and offer to stop so they can do that. Ask:
+   - Is this the right root and the right set of repos?
+   - Do you start Claude in any other subfolder that should use this memory?
+
+> **STOP.** Change nothing until the user confirms. If they give another root, start step 1 again with it.
+
+## 2. Memory folder
+
+1. Only if `<start>` is a child repo or inside one: Read `<memory>/MEMORY.md` with the Read tool.
+   - It reads, or the file does not exist: go on.
+   - Permission is refused: Read `<root>/<repo>/.claude/settings.local.json` for the child repo that holds `<start>`.
+     - If its `permissions.additionalDirectories` does not yet list `<memory>`, add it (create `permissions` or the list if missing, keep every existing entry). Tell the user you did, and ask them to start a new session and run `/memkit:setup` again (best at `<root>`). End the run.
+     - If it already lists `<memory>`, tell the user plainly: on this device, project memory works only for sessions started at the project root. End the run. Never fall back to memory per repo.
+2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" map.md`. If it prints nothing, there is no map yet: run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" init-memory "<root>"`.
+
+## 3. The map (only if step 2.2 ran `init-memory`)
+
+1. Scan the project with the Glob tool: the folders at the top two levels, and a rough count of files per file extension. Skip `.git`, `node_modules` and `.claude`.
+2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" hidden-memory "<root>"`. Each row is `todo` or `done`, a tab, a hidden folder name, a tab, a file count. For each row, read that folder's old memories: its `MEMORY.md` index, and the `name` and `description` in each file's frontmatter.
+3. Read `${CLAUDE_PLUGIN_ROOT}/templates/map.md`. Draft the project's `map.md` from it: keep every section, keep the `working-rules` row, and add one row per proposed area. Base areas on the scan and on the old memories, so every old memory has an area. Area names are lower case with hyphens, never `unsorted` or `archive`.
+4. Show the user the whole draft.
+
+> **STOP.** Wait until the user edits or approves the map. Apply their edits and show it again until they approve.
+
+5. Write the approved map to `<memory>/map.md`. For each area except `working-rules`, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" add-area "<memory>" "<area>" "<what belongs, in one line>"`.
+
+## 4. Sort in old memories
+
+1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" hidden-memory "<root>"`. Only `todo` rows are sorted in. If there are none, go to step 5.
+2. Read `<memory>/map.md`. For each old memory in each `todo` folder (skip that folder's `MEMORY.md`), Read it and decide:
+   - its area, from the map;
+   - whether it is about a dated event that will go stale (a cutover, an outage, a site being offline, a deadline), and if so its review date (the date it should be checked again).
+3. If any memory fits no area, propose map changes (a new area, or a wider description for one), or `unsorted` for it. If any dated memory has no clear review date, ask for it. Put all of this in one message.
+
+> **STOP** (only if step 4.3 asked something). Wait for the answers. Apply approved map changes with Edit on `<memory>/map.md`, and for each new area run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" add-area "<memory>" "<area>" "<what belongs, in one line>"`.
+
+4. For each old memory `<name>.md`, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" "<name>.md"`. It prints the path of every file with that name, relative to `<memory>`.
+   - **Nothing printed:** copy it (never move it):
+     1. Write the old file's full content, unchanged, to `<memory>/<area>/<name>.md`.
+     2. For a dated memory, add `**Review by:** YYYY-MM-DD` as its own line at the end of the copy's body. Never in the frontmatter, never in the hidden original.
+     3. Add an index line to `<memory>/<area>/INDEX.md`, unless a line with `](<name>.md)` is there already. If the file has no `## Memories` heading, add one at the end first. The line goes under it: `- [<name from the frontmatter>](<name>.md) — <description from the frontmatter>`.
+   - **A path printed:** Read that file. Same content: skip the old memory. Different: leave the local file as it is and Write the old content beside it, in the same folder, as `<name>.incoming.md`. No index line. If more than one path is printed, write it in the folder of the area the map gives, and list every path when you propose the merge.
+5. When every memory of a folder is copied or set aside, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" mark-sorted "<root>" "<hidden>"`, where `<hidden>` is the folder name from its `hidden-memory` row.
+6. For each `.incoming.md` you wrote: show both versions, say which `modified` time in the frontmatter is newer, and propose one merged text.
+
+> **STOP** (only if step 4.6 has merges). For each merge the user approves, Edit the local file to the merged text, then remove the `.incoming.md` copy (`rm -- "<path>"`; the original stays in the hidden folder). Leave the ones they do not approve as they are; `/memkit:review` lists them later.
+
+## 5. Root CLAUDE.md
+
+Read `<root>/CLAUDE.md`.
+
+- **Over roughly 60 lines:** propose a shorter one that keeps only what the project is, the commands needed to work in it, hard rules that apply everywhere, the list of areas, and a pointer to `.claude/memory/MEMORY.md`. For each part you would remove, show where it goes: the `## Always for this area` section of an area's `INDEX.md` (`working-rules` for how-to-work rules).
+- **60 lines or fewer, with no pointer to `.claude/memory/MEMORY.md`:** propose adding the area list and the pointer.
+- **Missing:** propose a new one with the five parts above.
+- **Otherwise:** change nothing.
+
+Show the proposal as a diff, with the moved parts.
+
+> **STOP** (only if you proposed something). Change `CLAUDE.md` and the area `INDEX.md` files only after the user approves. Moved parts go directly under the `## Always for this area` heading. Never change a `CLAUDE.md` inside a child repo.
+
+## 6. Pointers
+
+The pointer is the key `"autoMemoryDirectory": "<memory>"` (the absolute path). Before changing anything, note whether `<start>/.claude/settings.local.json` already holds this exact key and value; step 8 needs it.
+
+1. Write the pointer into `.claude/settings.local.json` of: `<root>`; each child repo other than `.` (`<root>/<repo>`); each extra subfolder the user named in step 1. For each file:
+   - missing: Write `{ "autoMemoryDirectory": "<memory>" }` as formatted JSON;
+   - present without the key: Edit to add the key, keeping every other key;
+   - present with this value: leave it;
+   - present with another value: show both values and ask. **Wait for the answer** before changing it.
+2. Read `<config>/settings.json`, if it exists. If `permissions.blockReadsOutsideWorkingDirectories` is `true`, tell the user that sessions started in a child repo will not see project memory.
+3. Tell the user that a session started in any other subfolder that is not a git repo keeps its own hidden memory (a known limit).
+
+## 7. Git and the device record
+
+1. For each child repo other than `.`, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" git-exclude "<root>/<repo>" .claude/settings.local.json`.
+2. If `child-repos` printed `.`, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" git-exclude "<root>" .claude/settings.local.json .claude/memory/ .claude/memkit.local .claude/memkit-backups/`.
+3. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" project-id "<root>"`, then `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" discover "<root>"`. They write this device's record, `<root>/.claude/memkit.local`.
+
+## 8. Level
+
+Your own context for this session names the folder your auto memory is kept in. Compare that path with `<memory>`.
+
+- **Same:** the level is `Full`.
+- **Different (or no folder named), and the pointer was already in `<start>`'s file before this run:** the level is `Chats plus read-only memory`. Say: "Claude Code on this device is not using the project memory folder, so chats still pack, unpack and reopen, the memory folder still travels with the project and can be read through `CLAUDE.md`, but new memories are saved to Claude Code's own hidden folder until setup sorts them in."
+- **Different, and this run wrote the pointer into `<start>`'s file:** say the level will show when `/memkit:setup` is run again in a new session.
+- **Different, and `<start>` has no pointer:** say sessions started in `<start>` keep their own hidden memory; run setup from `<root>` to see the level.
+
+## 9. Report
+
+Tell the user, briefly:
+
+- the areas in the map;
+- how many memories were sorted in, per area, and any merges still open;
+- every file you created or changed;
+- anything that was refused or skipped, and what still works;
+- the level, in the exact words from step 8.

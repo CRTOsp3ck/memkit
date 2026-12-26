@@ -1,0 +1,5 @@
+{
+  "name": "memkit",
+  "version": "0.1.0",
+  "description": "Project memory kept in the project folder and filed by area, plus packs that carry a project's memory and chats between devices."
+}
