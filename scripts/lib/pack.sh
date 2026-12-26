@@ -29,11 +29,12 @@ _mk_chat_stamp() {
   grep -o "\"$2\":\"[^\"]*\"" "$1" | head -n 1 | sed "s/^\"$2\":\"//; s/\"\$//"
 }
 
-# _mk_pack_chats <stage> <folder-path> <group> <ref-file>
+# _mk_pack_chats <stage> <folder-path> <group> <ref-file> [only-file]
 # Copies the chats of one hidden folder into the numbered folder of its group.
 # Only <id>.jsonl files and their <id>/ side folders are packed.
+# With [only-file], only the chat files whose paths are listed in it (one per line) are packed.
 _mk_pack_chats() {
-  local stage="$1" src="$2" group="$3" ref="$4" n dest f id
+  local stage="$1" src="$2" group="$3" ref="$4" only="${5:-}" n dest f id
   n=$(grep -n -F -x -- "$group" "$stage/.groups" | head -n 1 | cut -d: -f1)
   if [ -z "$n" ]; then
     printf '%s\n' "$group" >> "$stage/.groups"
@@ -45,6 +46,9 @@ _mk_pack_chats() {
   for f in "$src"/*.jsonl; do
     [ -f "$f" ] || continue
     if [ -n "$ref" ] && [ "$f" -ot "$ref" ]; then
+      continue
+    fi
+    if [ -n "$only" ] && ! grep -Fxq -- "$f" "$only"; then
       continue
     fi
     id="${f##*/}"
@@ -61,11 +65,11 @@ _mk_pack_chats() {
   return 0
 }
 
-# _mk_export_run <root> <stage> <out> <since> <extras-file>
+# _mk_export_run <root> <stage> <out> <since> <extras-file> <include-outside: 0|1>
 _mk_export_run() {
-  local root="$1" stage="$2" out="$3" since="$4" extras="$5"
-  local proj ref="" pid folder group n total=0 pack name stamp mem_files=0
-  local newest="" f version="" account="" rows="$stage/.rows"
+  local root="$1" stage="$2" out="$3" since="$4" extras="$5" include="$6"
+  local proj ref="" pid folder group mode n total=0 pack name stamp mem_files=0 outside=0 cnt
+  local newest="" f version="" account="" rows="$stage/.rows" found="$stage/.found" only="$stage/.only"
   proj=$(mk_projects_dir)
 
   if [ -n "$since" ]; then
@@ -92,14 +96,34 @@ EOF3
   fi
   if [ -f "$root/CLAUDE.md" ]; then _mk_cp -p "$root/CLAUDE.md" "$stage/memkit-pack/CLAUDE.md" || return 1; fi
 
-  { mk_discover_chats "$root" && cat "$extras"; } > "$rows" || { echo "memkit: could not list the chat folders; export stopped" >&2; return 1; }
+  # Rows: "all" folders first, then --extra folders, then "part" folders, so a folder the user
+  # names with --extra is packed whole even when discovery calls it "part".
+  mk_discover_chats "$root" > "$found" || { echo "memkit: could not list the chat folders; export stopped" >&2; return 1; }
+  {
+    while IFS="$MK_TAB" read -r group folder mode; do
+      [ "$mode" = part ] || printf '%s\t%s\tall\n' "$group" "$folder"
+    done < "$found"
+    cat "$extras"
+    while IFS="$MK_TAB" read -r group folder mode; do
+      [ "$mode" != part ] || printf '%s\t%s\tpart\n' "$group" "$folder"
+    done < "$found"
+  } > "$rows" || { echo "memkit: could not list the chat folders; export stopped" >&2; return 1; }
   local seen=""
-  while IFS="$MK_TAB" read -r group folder; do
+  while IFS="$MK_TAB" read -r group folder mode; do
     [ -n "$folder" ] || continue
     [ -d "$proj/$folder" ] || { echo "memkit: chat folder not found: $folder" >&2; continue; }
     case "$seen" in *"$MK_TAB$folder$MK_TAB"*) continue ;; esac
     seen="$seen$MK_TAB$folder$MK_TAB"
-    _mk_pack_chats "$stage" "$proj/$folder" "$group" "$ref" || return 1
+    if [ "$mode" = part ]; then
+      # Started outside the project: only the chats with a stamp inside it, and only if asked.
+      _mk_inside_chats "$root" "$proj/$folder" > "$only"
+      cnt=$(grep -c . "$only" | tr -d ' ')
+      outside=$((outside + cnt))
+      [ "$include" = 1 ] && [ "$cnt" -gt 0 ] || continue
+      _mk_pack_chats "$stage" "$proj/$folder" "$group" "$ref" "$only" || return 1
+    else
+      _mk_pack_chats "$stage" "$proj/$folder" "$group" "$ref" || return 1
+    fi
   done < "$rows"
 
   for f in "$stage"/memkit-pack/chats/*/*.jsonl; do
@@ -142,14 +166,19 @@ EOF3
   done < "$stage/.groups"
   printf 'chats_total=%s\n' "$total"
   printf 'memory_files=%s\n' "$mem_files"
+  printf 'outside_chats=%s\n' "$outside"
+  if [ "$include" = 1 ]; then echo "outside_included=yes"; else echo "outside_included=no"; fi
+  if [ "$outside" -gt 0 ] && [ "$include" != 1 ]; then
+    echo "memkit: $outside chats that were started outside this project but worked in it were left out. Add --include-outside to pack them." >&2
+  fi
   echo "This pack holds your Claude account id, your organisation id, and everything pasted into these chats. Keep it on your own devices. Do not share it." >&2
 }
 
-# mk_export <root> [--out <dir>] [--since YYYY-MM-DD] [--extra <hidden-folder>[=<group>]]...
+# mk_export <root> [--out <dir>] [--since YYYY-MM-DD] [--extra <hidden-folder>[=<group>]]... [--include-outside]
 mk_export() {
-  local usage="usage: memkit.sh export <root> [--out <dir>] [--since YYYY-MM-DD] [--extra <hidden-folder>[=<group>]]..."
+  local usage="usage: memkit.sh export <root> [--out <dir>] [--since YYYY-MM-DD] [--extra <hidden-folder>[=<group>]]... [--include-outside]"
   [ $# -ge 1 ] || { echo "$usage" >&2; return 2; }
-  local root="${1%/}" out="" since="" extra stage extras rc
+  local root="${1%/}" out="" since="" include=0 extra stage extras rc
   shift
   [ -n "$root" ] || root="/"
   root=$(mk_abs_path "$root")
@@ -160,12 +189,13 @@ mk_export() {
     case "$1" in
       --out) [ $# -ge 2 ] || { rm -rf "$stage"; echo "$usage" >&2; return 2; }; out="$2"; shift 2 ;;
       --since) [ $# -ge 2 ] || { rm -rf "$stage"; echo "$usage" >&2; return 2; }; since="$2"; shift 2 ;;
+      --include-outside) include=1; shift ;;
       --extra)
         [ $# -ge 2 ] || { rm -rf "$stage"; echo "$usage" >&2; return 2; }
         extra="$2"
         case "$extra" in
-          *=*) printf '%s\t%s\n' "${extra#*=}" "${extra%%=*}" >> "$extras" ;;
-          *) printf '.\t%s\n' "$extra" >> "$extras" ;;
+          *=*) printf '%s\t%s\tall\n' "${extra#*=}" "${extra%%=*}" >> "$extras" ;;
+          *) printf '.\t%s\tall\n' "$extra" >> "$extras" ;;
         esac
         shift 2 ;;
       *) rm -rf "$stage"; echo "$usage" >&2; return 2 ;;
@@ -191,7 +221,7 @@ mk_export() {
     /*|[A-Za-z]:*) ;;
     *) out="$(pwd)/${out#./}" ;;
   esac
-  _mk_export_run "$root" "$stage" "$out" "$since" "$extras"
+  _mk_export_run "$root" "$stage" "$out" "$since" "$extras" "$include"
   rc=$?
   rm -rf "$stage"
   return $rc

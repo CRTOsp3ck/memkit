@@ -20,7 +20,7 @@ test_usage_exit_2()    { for c in project-id record-add record-list discover hid
                          assert_exit 2 bash "$ROOT/scripts/memkit.sh" resolve-incoming /x; }
 test_cli_mark_sorted_discover() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; h=$(mk_slug "$r")
                          out=$(bash "$ROOT/scripts/memkit.sh" discover "$r")
-                         assert_eq ".	$h" "$out"
+                         assert_eq ".	$h	all" "$out"
                          mkdir -p "$(mk_projects_dir)/$h/memory"; echo x > "$(mk_projects_dir)/$h/memory/a.md"; echo x > "$(mk_projects_dir)/$h/memory/b.md"
                          assert_eq "a.md
 b.md" "$(bash "$ROOT/scripts/memkit.sh" hidden-memory-todo "$r" "$h")"

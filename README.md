@@ -34,7 +34,7 @@ Start Claude in the project root, for example `~/work/my-game`.
 Claude Code may ask you to allow commands that run `scripts/memkit.sh`, and to allow reading old memory files and writing `.claude/settings.local.json`. These prompts are expected, and each shows the exact command or file.
 
 - `/memkit:setup` sorts the project's old memories into areas and points Claude at them. It asks you to approve the area map, and each change to `CLAUDE.md`. Old memories are copied, not moved. Example: `/memkit:setup`
-- `/memkit:export` packs memory, `CLAUDE.md` and chats into one `.tar.gz` file, by default in the folder above the project. Example: `/memkit:export --since 2026-01-01`
+- `/memkit:export` packs memory, `CLAUDE.md` and chats into one `.tar.gz` file, by default in the folder above the project. Chats started inside the project folder are packed. Chats started somewhere else (your home folder, say) that also worked in the project are packed only if you say so, because they can hold work on other projects. Example: `/memkit:export --since 2026-01-01`
 - `/memkit:import` unpacks a pack from another device into this project. Run it from the project root on the new device. Example: `/memkit:import ~/Downloads/my-game-memkit-20261226-101500.tar.gz`
 - `/memkit:review` repairs the index files, then goes through memories one by one: keep, update or archive. Example: `/memkit:review promo`
 
@@ -68,6 +68,8 @@ Nothing here is kept out of git for you. If the project root is a git repo, run 
     bash scripts/memkit.sh git-exclude ~/work/my-game .claude/memory/ .claude/memkit.local .claude/memkit-backups/ .claude/settings.local.json
 
 Backups can hold older chat copies, so do not skip it.
+
+Export leaves out chats that were started outside the project folder, and says how many on screen. Add `--include-outside` to pack those of them that worked in the project.
 
 Import finds the chat folder by name, so Claude must have been started once in the project root on that device. If not, the script says "Start Claude once in <root>, exit, and run the import again." Do that and run it again. If the pack came from a different project, import stops; add `--other-project-ok` only if you mean it.
 

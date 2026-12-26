@@ -82,3 +82,10 @@ test_import_local_version_empty_when_absent() { src; fx_new; r=$(fx_project ws r
 test_import_other_project_prints_source_root() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live; mk_project_id "$r" >/dev/null
                          out=$(mk_import "$PACK" "$r" --session-id live 2>/dev/null); assert_contains "$out" "source_root=/"
                          assert_contains "$out" "/ws"; }
+test_import_pack_with_outside_chat() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; fx_chat "$HOME" h1 3 "$r"; fx_side "$HOME" h1; fx_chat "$HOME" h2
+                         k=$(mktemp -d "$MK_RUN_TMP/keep.XXXXXX"); p=$(mk_export "$r" --include-outside --out "$k" 2>/dev/null | sed -n 's/^pack=//p')
+                         fx_new; r=$(fx_project place/ws); fx_chat "$r" live; d="$(mk_projects_dir)/$(mk_slug "$r")"
+                         out=$(mk_import "$p" "$r" --session-id live); assert_contains "$out" "chats_added=2"
+                         assert_file "$d/h1.jsonl"; assert_file "$d/h1/subagents/a.jsonl"; assert_no_file "$d/h2.jsonl"
+                         assert_eq "" "$(find "$(mk_projects_dir)" -name h2.jsonl)"
+                         assert_contains "$(mk_discover_chats "$r")" ".	$(mk_slug "$r")	all"; }

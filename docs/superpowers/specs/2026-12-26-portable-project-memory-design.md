@@ -187,7 +187,7 @@ Sessions started in a subfolder that is not a git repo get no pointer and keep u
 `<project>/.claude/memkit.local` is a small plain-text file the plugin keeps on each device. It is never packed and is git-excluded like the pointers. It records:
 
 - a project id (also stored in the memory folder, so it travels) — used to check that a pack belongs to this project;
-- the hidden chat folders known to belong to this project on this device, each with its group (its path relative to the project root);
+- the hidden chat folders known to belong to this project on this device, each with its group (its path relative to the project root) and its kind: `all` (every chat in it belongs) or `part` (only the chats with a stamp inside the project belong; see 5.5, export). A line written by import has no kind; it is read as `all` unless the folder's own stamps make it `part`. A folder recorded as `part` stays `part`;
 - which old memory files, in which hidden folders, have already been sorted into the project memory. This is tracked per file, not per folder: on a device where Claude Code is not using the project memory folder (5.8), new memories keep arriving in a hidden folder that was already handled, and they must still be picked up.
 - the date each memory was last reviewed on this device (by file name, so a move to another area keeps it), which `/memkit:review` uses to move on to memories not looked at for longest. It is kept here, not in the memory file, so a review does not make the file differ from its copy on another device.
 
@@ -219,12 +219,15 @@ Apart from review, Claude fixes a memory on the spot when it uses one and finds 
 
 **`/memkit:export`** — makes one pack file for the project.
 
-- Contents: the memory folder, the project root `CLAUDE.md`, all chats for the project root and its child repos with their side folders, and a manifest.
+- Contents: the memory folder, the project root `CLAUDE.md`, all chats started in the project root or a folder inside it (its child repos included) with their side folders, and a manifest. Chats started in some other folder that also worked in the project go in only if the user says so (below).
 - Chats are grouped in the pack by the path of their folder **relative to the project root** (`.` for the root, `bp-ropi-esl-adaptor` for a child), never by absolute path.
 - The manifest records: pack format version, export date, source system, source project path, Claude Code version, and the list of groups with chat counts.
-- Which hidden chat folders belong to the project: a folder belongs if it is listed in the per-device record (5.4a), **or** if any chat in it has a path stamp (`cwd`) that is the project root or inside it. Membership is per folder, not per chat. A folder found by stamps is added to the record. This catches chats started in subfolders, and chats that arrived by import and were never continued here.
-- The user can name extra hidden folders to include (for example chats from a folder that has since been moved). They go into the root group unless the user names another group.
-- Default is all chats. An option limits it to chats changed since a date.
+- Which hidden chat folders belong to the project. Claude Code keeps one hidden folder per folder a session was *started* in, and each chat in it carries a path stamp (`cwd`) for every folder the session worked in. A folder is looked at if it is listed in the per-device record (5.4a), **or** if any chat in it has a stamp that is the project root or inside it (a path that only starts with the same characters, such as `/a/ws2` for `/a/ws`, is not inside). A folder found by stamps is added to the record, with its kind:
+  - `all`: the folder's name is the hidden-folder name of one of its stamps that lies inside the project, so its sessions were started inside the project. Every chat in it belongs. This catches chats started in subfolders, and chats that arrived by import and were never continued here.
+  - `part`: some chat in it has a stamp inside the project, but its name is not the name of any such path, so its sessions were started somewhere else (often the home folder). Only the chats that themselves carry a stamp inside the project belong, and only if the user says so: such a chat can also hold work on other projects, and the folder's other chats are about other things. Export says how many there are and from which start folders, and leaves them out unless the user agrees. With the user's yes, those chats (with their side folders) go into the folder's group; nothing else in the folder is packed.
+  - Old memories (5.5, setup) are read from `all` folders only; a `part` folder's memories are never offered.
+- The user can name extra hidden folders to include (for example chats from a folder that has since been moved). Every chat in a named folder is packed, as for an `all` folder. They go into the root group unless the user names another group.
+- Default is all chats that belong, as above. An option limits it to chats changed since a date.
 - The pack is a `.tar.gz` written to a place the user chooses, default the project root's parent folder. File times are kept, so "most recent chat" order survives.
 - Before finishing, print a clear warning that the pack holds account ids and everything pasted into those chats, and is for the user's own devices only.
 
@@ -252,6 +255,8 @@ Apart from review, Claude fixes a memory on the spot when it uses one and finds 
 ### 5.6 The script
 
 One shell script does packing and unpacking. It must run under macOS zsh/bash and Windows Git Bash using only tools both have (`tar`, `cp`, `grep`, `find` and the like). No Python or Node. It honours `CLAUDE_CONFIG_DIR` if set. Hidden folder names start with `-`, so every path passed to a tool must be written so it cannot be read as an option.
+
+Discovery prints one row per hidden folder: group, folder name, and `all` or `part` (5.5, export). A separate command counts, per `part` folder, the chats that carry a stamp inside the project, so the export command can ask before packing them; export packs them only when given an option for it, and always reports how many there were and whether they went in. The per-chat test reads and compares stamps with the same code as discovery.
 
 The script does only mechanical work: find, copy, pack, unpack, compare. Editing JSON settings files, drafting maps, and merging memories are done by Claude through the commands, not by the script.
 

@@ -70,3 +70,29 @@ test_export_relative_out_prints_absolute_pack() { fx_new; r=$(fx_project ws); fx
                          out=$(cd "$HOME" && mk_export "$r" --out o 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
                          case "$p" in /*) ;; *) fail "pack path not absolute: $p" ;; esac
                          assert_eq "$(cd "$HOME/o" && pwd)" "$(dirname "$p")"; assert_file "$p"; }
+
+# Task 11: chats started outside the project ("part" folders) are packed only with --include-outside.
+_outside() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; fx_chat "$HOME" h1 3 "$r"; fx_side "$HOME" h1; fx_chat "$HOME" h2; fx_side "$HOME" h2; }
+test_export_leaves_outside_chats_out() { _outside
+                         out=$(mk_export "$r" 2>"$FX/err"); p=$(echo "$out" | sed -n 's/^pack=//p'); l=$(list "$p")
+                         assert_contains "$out" "chats_total=1"; assert_contains "$out" "outside_chats=1"; assert_contains "$out" "outside_included=no"
+                         case "$l" in *h1*|*h2*) fail "outside chat packed" ;; esac
+                         assert_contains "$(cat "$FX/err")" "memkit: 1 chats that were started outside this project but worked in it were left out. Add --include-outside to pack them."; }
+test_export_include_outside() { _outside
+                         out=$(mk_export "$r" --include-outside 2>"$FX/err"); p=$(echo "$out" | sed -n 's/^pack=//p'); l=$(list "$p")
+                         assert_contains "$out" "chats_total=2"; assert_contains "$out" "outside_chats=1"; assert_contains "$out" "outside_included=yes"
+                         assert_contains "$out" "group=.	2"
+                         assert_contains "$l" "memkit-pack/chats/1/h1.jsonl"; assert_contains "$l" "memkit-pack/chats/1/h1/subagents/a.jsonl"
+                         case "$l" in *h2*) fail "chat with no stamp inside packed" ;; esac
+                         case "$(cat "$FX/err")" in *include-outside*) fail "left-out line printed" ;; esac; }
+test_export_include_outside_since() { _outside; touch -t 202001010000 "$(mk_projects_dir)/$(mk_slug "$HOME")/h1.jsonl"
+                         out=$(mk_export "$r" --include-outside --since 2026-01-01 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         assert_contains "$out" "chats_total=1"; assert_contains "$out" "outside_chats=1"; assert_contains "$out" "outside_included=yes"
+                         case "$(list "$p")" in *h1*|*h2*) fail "outside chat packed" ;; esac; }
+test_export_no_outside_chats() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; fx_chat "$HOME" h2
+                         out=$(mk_export "$r" 2>"$FX/err"); assert_contains "$out" "outside_chats=0"; assert_contains "$out" "outside_included=no"
+                         case "$(cat "$FX/err")" in *include-outside*) fail "left-out line printed" ;; esac; }
+test_export_extra_names_part_folder() { _outside
+                         out=$(mk_export "$r" --extra "$(mk_slug "$HOME")" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p'); l=$(list "$p")
+                         assert_contains "$out" "chats_total=3"; assert_contains "$out" "outside_chats=0"
+                         assert_contains "$l" "h1.jsonl"; assert_contains "$l" "h2.jsonl"; }
