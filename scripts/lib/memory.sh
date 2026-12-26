@@ -227,17 +227,43 @@ _mk_mem_review_by() {
   sed -n 's/^\*\*Review by:\*\* *\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\).*/\1/p' "$1" | head -n 1
 }
 
-# mk_review_list <memory-dir> [today]: rows status<TAB>review-by<TAB>modified<TAB>path, in review order.
+# _mk_date_part <value>: the leading YYYY-MM-DD of a date or timestamp, or empty.
+_mk_date_part() {
+  case "$1" in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*) printf '%s\n' "${1%"${1#??????????}"}" ;;
+  esac
+}
+
+# _mk_reviewed_on <reviewed-lines> <file-name>: the latest date recorded for that file name, or empty.
+_mk_reviewed_on() {
+  [ -n "$1" ] || return 0
+  printf '%s\n' "$1" | NAME="$2" awk -F '\t' '$1 == ENVIRON["NAME"] && $2 > d { d = $2 } END { if (d != "") print d }'
+}
+
+# mk_review_list <memory-dir> [today]: rows status<TAB>review-by<TAB>modified<TAB>path, in review order:
+# past their review date first, then the ones not looked at for longest (the later of modified and the
+# date last reviewed on this device, from <root>/.claude/memkit.local when <memory-dir> is <root>/.claude/memory).
 mk_review_list() {
   [ $# -ge 1 ] || { echo "usage: memkit.sh review-list <memory-dir> [today=YYYY-MM-DD]" >&2; return 2; }
-  local mem="${1%/}" today="${2:-$(date +%Y-%m-%d)}" rel by mod status group key
+  local mem="${1%/}" today="${2#today=}" rel by mod status group key seen reviewed=""
+  [ -n "$today" ] || today=$(date +%Y-%m-%d)
   [ -d "$mem" ] || { echo "memkit: not a folder: $mem" >&2; return 2; }
+  case "$mem" in
+    */.claude/memory) reviewed=$(mk_record_list "${mem%/.claude/memory}" reviewed) ;;
+  esac
   while IFS= read -r rel; do
     [ -n "$rel" ] || continue
     by=$(_mk_mem_review_by "$mem/$rel")
     mod=$(_mk_mem_modified "$mem/$rel")
     if [ -z "$by" ]; then status=undated; elif [ "$by" \< "$today" ]; then status=overdue; else status=dated; fi
     if [ "$status" = overdue ]; then group=0 key="$by"; else group=1 key="$mod"; fi
+    if [ "$group" = 1 ] && [ -n "$reviewed" ]; then
+      seen=$(_mk_reviewed_on "$reviewed" "${rel##*/}")
+      if [ -n "$seen" ]; then
+        key=$(_mk_date_part "$mod")
+        [ "$seen" \> "$key" ] && key="$seen"
+      fi
+    fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$group" "$key" "$rel" "$status" "$by" "$mod" "$rel"
   done <<EOF2 | LC_ALL=C sort -t "$MK_TAB" -k1,1 -k2,2 -k3,3 | cut -f4-
 $(_mk_mem_files "$mem")

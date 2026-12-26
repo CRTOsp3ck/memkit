@@ -242,3 +242,34 @@ test_move_memory_through_symlink() { _mem_setup; mkdir -p "$r/.claude"; _mf "$FX
 test_move_memory_cli() { _mv_setup
                          out=$(bash "$ROOT/scripts/memkit.sh" move-memory "$m" promo/a.md archive) || fail "cli move failed"; assert_eq "moved	archive/a.md" "$out"
                          assert_exit 2 bash "$ROOT/scripts/memkit.sh" move-memory "$m" archive/a.md archive; assert_file "$m/archive/a.md"; }
+
+# review-list with reviewed dates from the per-device record (<root>/.claude/memkit.local).
+_rv_setup() { _mem_setup; mkdir -p "$m"
+              _mf "$m/x/a.md" $'---\nname: a\nmodified: 2026-01-01\n---\nbody'; _mf "$m/x/b.md" $'---\nname: b\nmodified: 2026-02-01\n---\nbody'; }
+_rv_order() { mk_review_list "$m" 2026-12-26 | cut -f4 | tr '\n' ';'; }
+test_review_marked_goes_behind() { _rv_setup; assert_eq "x/a.md;x/b.md;" "$(_rv_order)"
+                         mk_mark_reviewed "$r" a.md today=2026-12-01; assert_eq "x/b.md;x/a.md;" "$(_rv_order)"
+                         assert_eq "undated		2026-01-01	x/a.md" "$(mk_review_list "$m" 2026-12-26 | tail -n 1)"; }
+test_review_modified_after_reviewed() { _rv_setup; _mf "$m/x/a.md" $'---\nname: a\nmodified: 2026-06-01\n---\nbody'; _mf "$m/x/b.md" $'---\nname: b\nmodified: 2026-04-01\n---\nbody'
+                         mk_mark_reviewed "$r" a.md today=2026-03-01; assert_eq "x/b.md;x/a.md;" "$(_rv_order)"
+                         mk_mark_reviewed "$r" b.md today=2026-05-01; assert_eq "x/b.md;x/a.md;" "$(_rv_order)"
+                         mk_mark_reviewed "$r" b.md today=2026-07-01; assert_eq "x/a.md;x/b.md;" "$(_rv_order)"; }
+test_review_timestamp_modified() { _rv_setup; _mf "$m/x/a.md" $'---\nname: a\nmodified: "2026-03-01T10:00:00.000Z"\n---\nbody'
+                         mk_mark_reviewed "$r" b.md today=2026-03-05; assert_eq "x/a.md;x/b.md;" "$(_rv_order)"
+                         mk_mark_reviewed "$r" b.md today=2026-02-20; assert_eq "x/b.md;x/a.md;" "$(_rv_order)"; }
+test_review_overdue_first_even_if_marked() { _rv_setup; _mf "$m/x/o.md" $'---\nname: o\nmodified: 2026-12-20\n---\n**Review by:** 2026-01-01'
+                         mk_mark_reviewed "$r" o.md today=2026-12-26
+                         assert_eq "overdue	2026-01-01	2026-12-20	x/o.md" "$(mk_review_list "$m" 2026-12-26 | head -n 1)"; }
+test_review_marked_twice_one_date() { _rv_setup; mk_mark_reviewed "$r" a.md today=2026-01-15; mk_mark_reviewed "$r" a.md today=2026-03-01
+                         assert_eq 1 "$(mk_record_list "$r" reviewed | wc -l | tr -d ' ')"; assert_eq "x/b.md;x/a.md;" "$(_rv_order)"; }
+test_review_no_record_unchanged() { _rv_setup; _mf "$m/x/c.md" $'---\nname: c\n---\nbody'; _mf "$m/x/d.md" $'---\nname: d\n---\n**Review by:** 2099-01-01'
+                         before=$(mk_review_list "$m" 2026-12-26); assert_no_file "$r/.claude/memkit.local"
+                         mk_record_add "$r" chats . X; assert_eq "$before" "$(mk_review_list "$m" 2026-12-26)"
+                         assert_eq "$before" "$(mk_review_list "$m/" 2026-12-26)"; assert_eq "$before" "$(mk_review_list "$m" today=2026-12-26)"
+                         mkdir -p "$FX/other"; cp -R "$m/." "$FX/other/"; mk_mark_reviewed "$r" a.md today=2026-12-01
+                         assert_eq "$before" "$(mk_review_list "$FX/other" 2026-12-26)"; }
+test_review_marked_name_with_spaces() { _rv_setup; _mf "$m/x/my note.md" $'---\nname: n\nmodified: 2025-01-01\n---\nbody'
+                         assert_eq "x/my note.md;x/a.md;x/b.md;" "$(_rv_order)"
+                         mk_mark_reviewed "$r" "my note.md" today=2026-12-01; assert_eq "x/a.md;x/b.md;x/my note.md;" "$(_rv_order)"; }
+test_review_mark_follows_a_move() { _rv_setup; mk_mark_reviewed "$r" a.md today=2026-12-01; mk_memory_move "$m" x/a.md y >/dev/null
+                         assert_eq "x/b.md;y/a.md;" "$(_rv_order)"; }

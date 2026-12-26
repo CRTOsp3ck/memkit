@@ -50,7 +50,7 @@ This keeps the project's memory folder, `<root>/.claude/memory/`, in order. Firs
 
 ## 2. Keep memkit files out of git
 
-This run writes copies into `<root>/.claude/memkit-backups/`. If `child-repos` printed `.`, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" git-exclude "<root>" .claude/settings.local.json .claude/memory/ .claude/memkit.local .claude/memkit-backups/`. It is safe to run again.
+This run writes copies into `<root>/.claude/memkit-backups/` and review dates into `<root>/.claude/memkit.local`. If `child-repos` printed `.`, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" git-exclude "<root>" .claude/settings.local.json .claude/memory/ .claude/memkit.local .claude/memkit-backups/`. It is safe to run again.
 
 ## 3. Repairs that need no question
 
@@ -84,7 +84,7 @@ Only if step 3's output had `incoming` rows. Read `${CLAUDE_PLUGIN_ROOT}/skills/
 
 ## 6. Review memories
 
-1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" review-list "<memory>"`. Each row is four fields with a tab between them: status, review date, `modified` date, path (relative to `<memory>`). Status is `overdue` (its `**Review by:**` date has passed), `dated` (that date is today or later) or `undated` (no such line). Either date may be empty. The rows are already in review order. Archived memories and set-aside copies are not listed.
+1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" review-list "<memory>"`. Each row is four fields with a tab between them: status, review date, `modified` date, path (relative to `<memory>`). Status is `overdue` (its `**Review by:**` date has passed), `dated` (that date is today or later) or `undated` (no such line). Either date may be empty. The rows are already in review order: past their review date first, then the ones not looked at for longest (this device remembers the day each memory was last reviewed here, step 7). Archived memories and set-aside copies are not listed.
 2. If `<only>` is not empty, keep only the rows whose path starts with `<only>/`. This is "the list".
 3. Take the first ten rows of the list, in order (more only if the user has asked for more in this conversation). If the list is empty, say so and go to step 8.
 4. For each of them: Read the memory, then check what it claims against the project's current files with Read, Grep and Glob. Propose one of:
@@ -105,11 +105,14 @@ For each memory, by the user's answer:
 - **update:** back up the memory, then Edit it to the approved text. On the `**Review by:** YYYY-MM-DD` line, set the date the user agreed to, or remove the line if they said the memory is no longer time-bound.
 - **archive:** run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" move-memory "<memory>" "<path>" archive`. On `moved`, back up the old folder's `INDEX.md` and remove the line for the memory's file; archived memories get no index line. On exit 1, a memory of the same name is already in `archive/`: tell the user it was not moved and stays as it is, and count it as left undecided.
 
+Then, if any memory was kept or updated in this run, run once `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" mark-reviewed "<root>" "<file name>" "<file name>" ...`, with the file name only (no folder) of every memory the user approved as `keep` and every memory whose update was made. Leave out those left undecided, archived, or whose update was skipped. This records today as their review date on this device, so the next run moves on to others.
+
 ## 8. Report
 
 Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" check-drift "<memory>"` again. Then tell the user, briefly:
 
 - the repairs made in steps 3 to 5, and any rows `check-drift` still prints (what was left open);
 - how many memories were kept, updated, archived, and left undecided;
-- how many memories in the list were not looked at in this run (the next run starts again from the top of the list);
+- how many memories in the list were not looked at in this run;
+- that the review dates are kept on this device only, so another device may offer the same memories again;
 - every backup path printed in this run (all under `<root>/.claude/memkit-backups/`).

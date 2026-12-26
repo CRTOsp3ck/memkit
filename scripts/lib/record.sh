@@ -2,6 +2,7 @@
 #   id<TAB><project-id>
 #   chats<TAB><group><TAB><hidden-folder>
 #   sorted<TAB><hidden-folder><TAB><memory-file-name>   (a line without the file name is ignored)
+#   reviewed<TAB><memory-file-name><TAB><YYYY-MM-DD>     (one line per file name; the latest date counts)
 
 MK_TAB=$'\t'
 
@@ -62,6 +63,45 @@ mk_project_id() {
     mv "$tmp" "$file"
   fi
   printf '%s\n' "$id"
+}
+
+# mk_mark_reviewed <root> <file-name>... [today=YYYY-MM-DD]: CLI "mark-reviewed". Records today's date
+# (or the given one) as the day each named memory was last reviewed on this device, replacing its older line.
+mk_mark_reviewed() {
+  local usage="usage: memkit.sh mark-reviewed <root> <file-name>... [today=YYYY-MM-DD]"
+  [ $# -ge 2 ] || { echo "$usage" >&2; return 2; }
+  local root today n file tmp last
+  root=$(mk_abs_path "${1%/}")
+  shift
+  [ -d "$root" ] || { echo "memkit: not a folder: $root" >&2; return 2; }
+  today=$(date +%Y-%m-%d)
+  last="${!#}"
+  case "$last" in
+    today=*)
+      today="${last#today=}"
+      case "$today" in
+        [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+        *) echo "memkit: not a date (YYYY-MM-DD): $today" >&2; return 2 ;;
+      esac
+      set -- "${@:1:$(($# - 1))}" ;;
+  esac
+  [ $# -ge 1 ] || { echo "$usage" >&2; return 2; }
+  for n in "$@"; do
+    case "$n" in
+      ""|*/*|*"$MK_TAB"*) echo "memkit: not a plain file name: $n" >&2; return 2 ;;
+    esac
+  done
+  mkdir -p -- "$root/.claude" || { echo "memkit: could not make $root/.claude" >&2; return 1; }
+  file=$(mk_record_file "$root")
+  for n in "$@"; do
+    [ -f "$file" ] && grep -Fxq -- "reviewed$MK_TAB$n$MK_TAB$today" "$file" && continue
+    if [ -f "$file" ] && grep -q -- "^reviewed$MK_TAB" "$file"; then
+      tmp="$file.tmp.$$"
+      PREFIX="reviewed$MK_TAB$n$MK_TAB" awk 'index($0, ENVIRON["PREFIX"]) != 1' "$file" > "$tmp" &&
+        mv -f -- "$tmp" "$file" || { rm -f -- "$tmp"; echo "memkit: could not write $file" >&2; return 1; }
+    fi
+    mk_record_add "$root" reviewed "$n" "$today" || return 1
+  done
 }
 
 # mk_mark_sorted <root> <hidden-folder> [file-name ...]: CLI "mark-sorted". Records each named memory

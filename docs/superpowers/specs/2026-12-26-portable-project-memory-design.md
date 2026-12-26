@@ -189,6 +189,7 @@ Sessions started in a subfolder that is not a git repo get no pointer and keep u
 - a project id (also stored in the memory folder, so it travels) — used to check that a pack belongs to this project;
 - the hidden chat folders known to belong to this project on this device, each with its group (its path relative to the project root);
 - which old memory files, in which hidden folders, have already been sorted into the project memory. This is tracked per file, not per folder: on a device where Claude Code is not using the project memory folder (5.8), new memories keep arriving in a hidden folder that was already handled, and they must still be picked up.
+- the date each memory was last reviewed on this device (by file name, so a move to another area keeps it), which `/memkit:review` uses to move on to memories not looked at for longest. It is kept here, not in the memory file, so a review does not make the file differ from its copy on another device.
 
 It exists because chats that arrive by import keep the other device's path stamps, so stamps alone cannot say they belong here.
 
@@ -209,7 +210,7 @@ So on a second device that already has its own hidden memories, running import a
 
 **`/memkit:review`** — run when the user wants.
 
-- Lists memories to look at, soonest first: past their `Review by` date, then oldest `modified`.
+- Lists memories to look at, soonest first: past their `Review by` date first, then the ones not looked at for longest — the later of the memory's `modified` date and the date it was last reviewed on this device.
 - For each, Claude checks it against the current code and files and proposes keep, update, or archive. The user approves.
 - Archive means move to `archive/` and remove the index line. Nothing is deleted.
 - Also repairs drift: memory lines that ended up in `MEMORY.md`, memory files with no index line, index lines with no file, and anything waiting in `unsorted/`.
