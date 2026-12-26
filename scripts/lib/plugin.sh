@@ -44,7 +44,8 @@ mk_user_setting() {
   printf '%s=%s\n' "$1" "$(_mk_json_value "$(_mk_config_dir)/settings.json" "$1")"
 }
 
-# mk_find_root <start>: CLI "find-root". Prints root=<path>, start=<path> and source=pointer|start, paths in the plain
+# mk_find_root <start>: CLI "find-root". Prints root=<path>, start=<path>, source=pointer|start and start_in_root=yes|no
+# (yes when the start folder is the root or inside it, by the shared inside test), paths in the plain
 # form `cd && pwd` gives (no trailing slash, no "." or ".." parts). When <start>/.claude/settings.local.json
 # holds an autoMemoryDirectory that is absolute (a "~/" at the front means the home folder), ends in
 # /.claude/memory and names an existing folder, the root is that folder's parent's parent (source=pointer),
@@ -53,7 +54,7 @@ mk_user_setting() {
 # Same best-effort read as user-setting.
 mk_find_root() {
   [ $# -eq 1 ] || { echo "usage: memkit.sh find-root <start-folder>" >&2; return 2; }
-  local start v base root home
+  local start v base root home sir
   start=$(CDPATH= cd -- "$1" 2>/dev/null && pwd) || { echo "memkit: not a folder: $1" >&2; return 2; }
   v=$(_mk_json_value "$start/.claude/settings.local.json" autoMemoryDirectory)
   case "$v" in "~/"*) v="$HOME/${v#\~/}" ;; esac
@@ -68,9 +69,11 @@ mk_find_root() {
     # The home folder, or a folder above it, is never a project root taken from a pointer.
     if [ -z "$home" ] || ! _mk_inside_into "$root" "$home"; then
       [ "$root" -ef "$start" ] && root="$start"
-      printf 'root=%s\nstart=%s\nsource=pointer\n' "$root" "$start"
+      sir=no
+      _mk_inside_into "$root" "$start" && sir=yes
+      printf 'root=%s\nstart=%s\nsource=pointer\nstart_in_root=%s\n' "$root" "$start" "$sir"
       return 0
     fi
   fi
-  printf 'root=%s\nstart=%s\nsource=start\n' "$start" "$start"
+  printf 'root=%s\nstart=%s\nsource=start\nstart_in_root=yes\n' "$start" "$start"
 }

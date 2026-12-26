@@ -32,11 +32,15 @@ This makes one pack file (`.tar.gz`) holding the project's memory folder, the ro
 
 ## 1. Project root and options
 
-Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints `root=<path>`, `start=<path>` and `source=pointer` or `source=start`; `<root>` is the `root` value. If `<root>` is not `<start>`, tell the user: "This session was started in `<start>`; its memory belongs to the project at `<root>`." Then ask which folder is the project to pack: `<root>`, or `<start>`, the folder this session was started in. Say that the pack will hold that folder's memory, `CLAUDE.md` and chats.
+Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints four lines: `root=<path>`, `start=<path>` (this session's start folder), `source=pointer` or `source=start`, and `start_in_root=yes` or `start_in_root=no` (whether the start folder is the root or inside it). `<root>` is the `root` value. Then, by its lines:
+
+- `<root>` is `<start>`: go on below.
+- `<root>` is not `<start>`, and `start_in_root=yes`: tell the user: "This session was started in `<start>`, a folder inside the project at `<root>`; the pack will hold the whole project at `<root>`: its memory, `CLAUDE.md` and chats." Ask for a clear yes to pack `<root>`.
+- `<root>` is not `<start>`, and `start_in_root=no`: tell the user: "This session was started in `<start>`; its settings name the memory of the project at `<root>`." Then ask which folder is the project to pack: `<root>`, or `<start>`, the folder this session was started in. Say that the pack will hold that folder's memory, `CLAUDE.md` and chats.
 
 > **STOP** (only if `<root>` is not `<start>`). Then, by the answer:
-> - `<root>`: go on with `<root>`.
-> - `<start>`: use `<start>` as `<root>` from here on, and go on.
+> - a clear yes to `<root>`: go on with `<root>`.
+> - only when you asked which folder is the project, `<start>`: use `<start>` as `<root>` from here on, and go on.
 > - anything else, or no clear answer: end the run; nothing was written.
 
 The arguments given to this command (they may be empty): "$ARGUMENTS".

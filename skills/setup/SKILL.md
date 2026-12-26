@@ -40,13 +40,24 @@ Tell the user at the start: Claude Code will ask them to allow memkit's script c
 
 ## 1. Project root and child repos
 
-1. The argument given to this command (it may be empty): "$ARGUMENTS". Run `find-root` on the folder to start from: with no argument, `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`; with an absolute path, `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<argument>"`; with a relative path, `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<start>/<argument>"`. It prints `root=<path>`, `start=<path>` (the folder you gave it) and `source=pointer` or `source=start`, all as full paths. `<root>` is the `root` value: use only that, never the argument as typed.
+1. The argument given to this command (it may be empty): "$ARGUMENTS".
+   - **No argument:** run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints four lines: `root=<path>`, `start=<path>` (this session's start folder), `source=pointer` or `source=start`, and `start_in_root=yes` or `start_in_root=no` (whether the start folder is the root or inside it). `<root>` is the `root` value.
+   - **An argument:** it names the root outright, and is used as named. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<argument>"` (for a relative path, `"<start>/<argument>"`). `<root>` is its `start` value, the folder in full form; its other lines do not count. If it exits 2, tell the user that this is not a folder, ask them for the project root, and wait at the STOP below with nothing else done.
 2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` to learn `<projects>`. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. It prints one path per line, relative to `<root>`. A line `.` means `<root>` is itself a git repo; every other line is a child repo.
-3. Tell the user: the root, whether it is a git repo, and the child repos. If `find-root` printed `source=pointer` and `<root>` is not its `start` value, say so (with no argument: "This session was started in `<start>`; its memory belongs to the project at `<root>`."; with an argument: "`<start value>` keeps its memory in the project at `<root>`."), and ask which folder is the project: `<root>`, or the `start` value. If `<start>` is not `<root>`, add that setup works best from a session started at `<root>`, and offer to stop so they can do that. Ask:
+3. Tell the user: the root, whether it is a git repo, and the child repos. Only while `<root>` is the `root` value from step 1.1 with no argument, add by its lines:
+   - `<root>` is `<start>`: nothing more.
+   - `<root>` is not `<start>`, and `start_in_root=yes`: say "This session was started in `<start>`, a folder inside the project at `<root>`; setup works on the whole project at `<root>`."
+   - `<root>` is not `<start>`, and `start_in_root=no`: say "This session was started in `<start>`; its settings name the memory of the project at `<root>`." Ask which folder is the project: `<root>`, or `<start>`.
+
+   If `<start>` is not `<root>`, add that setup works best from a session started at `<root>`, and offer to stop so they can do that. Ask:
    - Is this the right root and the right set of repos?
    - Do you start Claude in any other subfolder that should use this memory?
 
-> **STOP.** Change nothing until the user confirms. If they say the project is the `start` value, take that as `<root>` and start again at step 1.2. If they give another folder as the root, run `find-root` on it as in step 1.1 (put `<start>/` in front of a relative path), take its `root` value as `<root>`, and start again at step 1.2.
+> **STOP.** Change nothing until the user answers. Then:
+> - a clear yes to `<root>` (and its repos): go on with step 2;
+> - only when you asked which folder is the project, `<start>`: take `<start>` as `<root>` and start again at step 1.2;
+> - another folder named as the root: it is used as named. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<folder>"` (for a relative path, `"<start>/<folder>"`), take its `start` value as `<root>`, and start again at step 1.2. If it exits 2, tell the user it is not a folder and ask again, at this STOP;
+> - anything else, or no clear answer: end the run; nothing was changed.
 
 ## 2. Keep memkit files out of git
 

@@ -43,9 +43,12 @@ Tell the user at the start: Claude Code may ask them to allow memkit's script co
 
 ## 1. Project root and pack
 
-1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints `root=<path>`, `start=<path>` and `source=pointer` or `source=start`; `<root>` is the `root` value. If `<root>` is not `<start>`, tell the user: "This session was started in `<start>`; its memory belongs to the project at `<root>`." Then ask which folder is the project to import into: `<root>`, or `<start>`, the folder this session was started in.
+1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints four lines: `root=<path>`, `start=<path>` (this session's start folder), `source=pointer` or `source=start`, and `start_in_root=yes` or `start_in_root=no` (whether the start folder is the root or inside it). `<root>` is the `root` value. Then, by its lines:
+   - `<root>` is `<start>`: go on with step 1.2.
+   - `<root>` is not `<start>`, and `start_in_root=yes`: tell the user: "This session was started in `<start>`, a folder inside the project at `<root>`; import works on the whole project at `<root>`." Chats can only be placed right from a session started in the project root, so ask them to start Claude Code in `<root>` and run `/memkit:import` with the pack again there. End the run; nothing was changed.
+   - `<root>` is not `<start>`, and `start_in_root=no`: tell the user: "This session was started in `<start>`; its settings name the memory of the project at `<root>`." Then ask which folder is the project to import into: `<root>`, or `<start>`, the folder this session was started in.
 
-> **STOP** (only if `<root>` is not `<start>`). Then, by the answer:
+> **STOP** (only if you asked which folder is the project). Then, by the answer:
 > - `<root>`: chats can only be placed right from a session started in the project root, so ask the user to start Claude Code in `<root>` and run `/memkit:import` with the pack again there. End the run; nothing was changed.
 > - `<start>`: use `<start>` as `<root>` from here on, and go on.
 > - anything else, or no clear answer: end the run; nothing was changed.
