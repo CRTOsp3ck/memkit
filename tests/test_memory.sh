@@ -105,3 +105,24 @@ test_drift_finds_all() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; mk_in
                          assert_eq 5 "$(printf '%s\n' "$out" | wc -l | tr -d ' ')"; }
 test_drift_ignores_archive() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; mk_init_memory "$r"; _mf "$m/archive/old.md" body; assert_eq "" "$(mk_check_drift "$m")"; }
 test_drift_usage()     { fx_new; assert_exit 2 mk_check_drift; assert_exit 2 mk_check_drift "$FX/nope"; }
+
+test_merge_never_replaces_name_differing_in_case() { _mem_setup; _mf "$m/promo/Recon.md" LOCAL; _mf "$inc/promo/recon.md" INCOMING
+                         out=$(mk_memory_merge "$inc" "$m" "$b") || fail "merge failed"; assert_contains "$out" "memory_added="
+                         assert_eq LOCAL "$(cat "$m/promo/Recon.md")"; assert_eq LOCAL "$(cat "$b/memory/promo/Recon.md")"
+                         case "$out" in *"memory_added=1"*) assert_eq INCOMING "$(cat "$m/promo/recon.md")" ;;
+                                        *) assert_eq INCOMING "$(cat "$m/promo/recon.incoming.md")" ;; esac; }
+test_merge_never_replaces_index_differing_in_case() { _mem_setup; _mf "$m/promo/INDEX.md" LOCAL; _mf "$inc/promo/Index.md" INCOMING
+                         mk_memory_merge "$inc" "$m" "$b" >/dev/null || fail "merge failed"; assert_eq LOCAL "$(cat "$m/promo/INDEX.md")"; }
+test_merge_through_symlinked_memory_folder() { _mem_setup; mkdir -p "$r/.claude"; _mf "$FX/real/promo/a.md" LOCAL; ln -s "$FX/real" "$m"; _mf "$inc/promo/a.md" INCOMING
+                         out=$(mk_memory_merge "$inc" "$m" "$b"); assert_contains "$out" "memory_incoming=1"; assert_contains "$out" "memory_added=0"
+                         assert_eq LOCAL "$(cat "$FX/real/promo/a.md")"; assert_eq INCOMING "$(cat "$FX/real/promo/a.incoming.md")"; assert_eq LOCAL "$(cat "$b/memory/promo/a.md")"; }
+test_review_and_drift_through_symlink() { _mem_setup; mkdir -p "$r/.claude"; _mf "$FX/real/promo/a.md" $'---\nname: a\n---\n**Review by:** 2026-01-01'; _mf "$FX/real/promo/INDEX.md" "- [a](a.md)"
+                         _mf "$FX/real/promo/o.md" body; _mf "$FX/real/promo/a.incoming.md" x; ln -s "$FX/real" "$m"
+                         assert_eq "$(mk_review_list "$FX/real" 2026-12-26)" "$(mk_review_list "$m" 2026-12-26)"; assert_contains "$(mk_review_list "$m" 2026-12-26)" "promo/a.md"
+                         assert_eq "$(mk_check_drift "$FX/real")" "$(mk_check_drift "$m")"; assert_contains "$(mk_check_drift "$m")" "no-index-line	promo/o.md"; }
+test_merge_area_map_md_is_a_memory() { _mem_setup; _mf "$m/map.md" ROOTMAP; _mf "$inc/promo/map.md" AREAMAP
+                         out=$(mk_memory_merge "$inc" "$m" "$b"); assert_contains "$out" "memory_added=1"; assert_eq AREAMAP "$(cat "$m/promo/map.md")"
+                         assert_eq ROOTMAP "$(cat "$m/map.md")"; assert_no_file "$m/map.incoming.md"; }
+test_merge_into_nothing_copies_whole_folder() { _mem_setup; _mf "$inc/promo/a.md" P; _mf "$inc/wiz/a.md" W
+                         out=$(mk_memory_merge "$inc" "$m" "$b" 2>"$FX/err"); assert_contains "$out" "memory_added=2"; assert_contains "$out" "memory_incoming=0"; assert_contains "$out" "memory_ambiguous=0"
+                         assert_eq P "$(cat "$m/promo/a.md")"; assert_eq W "$(cat "$m/wiz/a.md")"; assert_eq "" "$(cat "$FX/err")"; }

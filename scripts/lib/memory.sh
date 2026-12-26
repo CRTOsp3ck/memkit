@@ -27,7 +27,7 @@ _mk_mem_files() {
     case "$rel" in archive/*) continue ;; esac
     printf '%s\n' "$rel"
   done <<EOF2
-$(find "$mem" -type f -name '*.md' ! -name '*.incoming.md' | sort)
+$(find -H "$mem" -type f -name '*.md' ! -name '*.incoming.md' | sort)
 EOF2
 }
 
@@ -88,7 +88,7 @@ mk_memory_find() {
   while IFS= read -r f; do
     [ -n "$f" ] && printf '%s\n' "${f#"$mem"/}"
   done <<EOF2
-$(find "$mem" -type f -name "$(_mk_mem_glob "$2")" | sort)
+$(find -H "$mem" -type f -name "$(_mk_mem_glob "$2")" | sort)
 EOF2
   return 0
 }
@@ -97,6 +97,31 @@ EOF2
 _mk_mem_set_aside() {
   if [ -e "$2" ] && cmp -s -- "$1" "$2"; then return 0; fi
   _mk_u_put "$1" "$2"
+}
+
+# _mk_mem_places <memory-dir> <name>: where a memory of that name lives (structural files are not memories).
+_mk_mem_places() {
+  local p
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    _mk_mem_structural "$p" || printf '%s\n' "$p"
+  done <<EOF2
+$(mk_memory_find "$1" "$2")
+EOF2
+}
+
+# _mk_mem_add <from> <to>: puts a new memory in place and counts it as added. The one guard against
+# replacing a local file: if <to> exists (a name that differs only in case, say), the copy is set
+# aside as <to>.incoming.md and counted as incoming instead.
+_mk_mem_add() {
+  mkdir -p -- "$(dirname "$2")" || return 1
+  if [ -e "$2" ] || [ -L "$2" ]; then
+    _mk_mem_set_aside "$1" "${2%.md}.incoming.md" || return 1
+    MK_M_INCOMING=$((MK_M_INCOMING + 1))
+    return 0
+  fi
+  _mk_u_put "$1" "$2" || return 1
+  MK_M_ADDED=$((MK_M_ADDED + 1))
 }
 
 # _mk_mem_merge_one <incoming-dir> <memory-dir> <relative-path>: handles one incoming file; sets MK_M_* counts.
@@ -121,13 +146,14 @@ _mk_mem_merge_one() {
        _mk_u_put "$inc/$rel" "$mem/$rel"
        return $? ;;
   esac
-  places=$(mk_memory_find "$mem" "$name")
+  places=""
+  if [ "$MK_M_FRESH" != 1 ]; then
+    places=$(_mk_mem_places "$mem" "$name")
+  fi
   n=0
   [ -z "$places" ] || n=$(printf '%s\n' "$places" | wc -l | tr -d ' ')
   if [ "$n" -eq 0 ]; then
-    mkdir -p -- "$(dirname "$mem/$rel")" || return 1
-    _mk_u_put "$inc/$rel" "$mem/$rel" || return 1
-    MK_M_ADDED=$((MK_M_ADDED + 1))
+    _mk_mem_add "$inc/$rel" "$mem/$rel" || return 1
   elif [ "$n" -eq 1 ]; then
     if cmp -s -- "$inc/$rel" "$mem/$places"; then
       MK_M_SAME=$((MK_M_SAME + 1))
@@ -151,12 +177,14 @@ mk_memory_merge() {
   local inc="${1%/}" mem="${2%/}" bk="${3%/}" dest f rel
   local MK_CP_STOPPED="merge stopped; files already written stay, run it again to carry on"
   [ -d "$inc" ] || { echo "memkit: not a folder: $inc" >&2; return 2; }
+  MK_M_FRESH=0
   if [ -d "$mem" ]; then
     dest="$bk/memory"
     [ ! -e "$dest" ] || dest="$bk/memory.$$"
     mkdir -p -- "$dest" || { echo "memkit: could not make the backups folder $dest" >&2; return 1; }
     _mk_cp -pR "$mem/." "$dest/" || return 1
   else
+    MK_M_FRESH=1
     mkdir -p -- "$mem" || return 1
   fi
   MK_M_ADDED=0 MK_M_SAME=0 MK_M_INCOMING=0 MK_M_AMBIGUOUS=0
@@ -243,12 +271,12 @@ EOF2
       [ -e "${f%/*}/$t" ] || printf 'dead-index-line\t%s\t%s\n' "$rel" "$t"
     done < "$f"
   done <<EOF2
-$(find "$mem" -type f -name INDEX.md | sort)
+$(find -H "$mem" -type f -name INDEX.md | sort)
 EOF2
   while IFS= read -r f; do
     [ -n "$f" ] && printf 'incoming\t%s\n' "${f#"$mem"/}"
   done <<EOF2
-$(find "$mem" -type f -name '*.incoming.md' | sort)
+$(find -H "$mem" -type f -name '*.incoming.md' | sort)
 EOF2
   return 0
 }
