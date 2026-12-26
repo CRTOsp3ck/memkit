@@ -20,8 +20,11 @@
 
 MK_NL=$'\n'
 
-# A path stamp as written in a chat file.
-MK_CWD_PAT='"cwd":"[^"]*"'
+# A path stamp as written in a chat file, but only when its value is an absolute path (after
+# mk_norm_path it starts with "/"): "/...", "\..." (written "\\..."), "C:", "C:/..." or "C:\...".
+# A stamp is a folder a session worked in, and those are always absolute. Relative values ("src", ".",
+# "..") and empty ones come from tool inputs and are never stamps. grep -E and awk both use this pattern.
+MK_STAMP_ERE='"cwd":"(/[^"]*|\\\\[^"]*|[A-Za-z]:|[A-Za-z]:[/\\][^"]*)"'
 
 # _mk_has_chats <folder-path>: succeeds when the folder holds at least one <id>.jsonl file.
 _mk_has_chats() {
@@ -32,69 +35,120 @@ _mk_has_chats() {
   return 1
 }
 
-# _mk_raw_stamps <folder-path>: distinct "cwd":"..." fields of its chats, exactly as written.
+# _mk_raw_stamps <folder-path>: distinct stamps of its chats, exactly as written.
 _mk_raw_stamps() {
   _mk_has_chats "$1" || return 0
-  grep -oh "$MK_CWD_PAT" "$1"/*.jsonl 2>/dev/null | sort -u
+  LC_ALL=C grep -ohE -e "$MK_STAMP_ERE" -- "$1"/*.jsonl 2>/dev/null | LC_ALL=C sort -u
   return 0
 }
 
-# _mk_first_stamps <chat-file>...: "chat-file<TAB>first cwd field" for each file that has a stamp,
-# the first in file order (the folder its session was started in), exactly as written.
+# _mk_first_stamps <chat-file>...: "chat-file<TAB>first stamp" for each file that has a stamp, the first
+# in file order (the folder its session was started in), exactly as written.
 _mk_first_stamps() {
-  LC_ALL=C awk -v pat="$MK_CWD_PAT" '
+  MK_STAMP_ERE="$MK_STAMP_ERE" LC_ALL=C awk '
     FNR == 1 { done = 0 }
-    !done && match($0, pat) { print FILENAME "\t" substr($0, RSTART, RLENGTH); done = 1; nextfile }
+    !done && match($0, ENVIRON["MK_STAMP_ERE"]) { print FILENAME "\t" substr($0, RSTART, RLENGTH); done = 1; nextfile }
   ' "$@" 2>/dev/null
   return 0
 }
 
-# _mk_stamp_path: reads raw "cwd":"..." fields on stdin and prints their paths, JSON escapes undone.
-_mk_stamp_path() {
-  sed -e 's/^"cwd":"//' -e 's/"$//' -e 's/\\\\/\\/g'
+# _mk_stamp_into <raw-stamp>: sets MK_R to its path, JSON escapes undone. Pure shell.
+_mk_stamp_into() {
+  local x="${1#\"cwd\":\"}" b='\'
+  x="${x%\"}"
+  MK_R="${x//\\\\/$b}"
 }
 
-# _mk_inside_rel <root> <path>: the one test for "inside the root". Prints the path relative to the root
-# ("." for the root itself) and succeeds when the path is the root or inside it; fails otherwise.
-# First by the strings (mk_rel_path). Then, when the path's folder exists on this device, by the file
-# system: walking up from it, a folder that is the same folder as the root ([ -ef ]) makes it inside, with
-# the part walked as its relative path. That catches another letter case on a file system that ignores
-# case, and a root reached through a symlink. A folder that does not exist is judged by the strings alone.
-_mk_inside_rel() {
-  local d rel=""
-  mk_rel_path "$1" "$2" && return 0
+# _mk_inside_into <root> <path>: the one test for "inside the root". Sets MK_R to the path relative to the
+# root ("." for the root itself) and succeeds when the path is the root or inside it; fails otherwise.
+# First by the strings (_mk_rel_into). Then, only for an absolute path whose folder exists on this device,
+# by the file system: walking up from it, a folder that is the same folder as the root ([ -ef ]) makes it
+# inside, with the part walked as its relative path. That catches another letter case on a file system that
+# ignores case, and a root reached through a symlink. Each step must shorten the path, so the walk always
+# ends. A folder that does not exist is judged by the strings alone. Pure shell: no subprocess.
+_mk_inside_into() {
+  local d up rel=""
+  [ -n "$2" ] || return 1
+  _mk_rel_into "$1" "$2" && return 0
   [ -d "$1" ] || return 1
-  d=$(mk_norm_path "$2")
+  _mk_norm_into "$2"
+  d="$MK_R"
+  case "$d" in /*) ;; *) return 1 ;; esac
   while [ -d "$d" ]; do
     if [ "$d" -ef "$1" ]; then
-      printf '%s\n' "${rel:-.}"
+      MK_R="${rel:-.}"
       return 0
     fi
-    [ "$d" != / ] || return 1
+    up="${d%/*}"
+    [ -n "$up" ] || up=/
+    [ "${#up}" -lt "${#d}" ] || return 1
     rel="${d##*/}${rel:+/$rel}"
-    d="${d%/*}"
-    [ -n "$d" ] || d=/
+    d="$up"
   done
   return 1
 }
 
-# _mk_judge_stamps <root> [folder-name]: reads raw stamps on stdin and prints "in|look|other<TAB>raw".
-# in: the root or inside it. look: outside it, and its slug equals the folder name without letter case
-# (only when a name is given). other: anything else.
-_mk_judge_stamps() {
-  local raw p lname=""
-  [ -z "$2" ] || lname=$(printf '%s\n' "$2" | tr 'A-Z' 'a-z')
+# _mk_inside_rel <root> <path>: _mk_inside_into, printing the relative path.
+_mk_inside_rel() {
+  _mk_inside_into "$1" "$2" || return 1
+  printf '%s\n' "$MK_R"
+}
+
+# _mk_judge_into <root> <folder-name> <raw-stamp>: sets MK_J to "in" (inside the root; MK_REL is its
+# relative path), "look" (outside it, and its slug equals the folder name without letter case; only when a
+# name is given) or "other". A slug has as many characters as its path, so a subprocess runs only for a
+# path as long as the folder name.
+_mk_judge_into() {
+  local p
+  _mk_stamp_into "$3"
+  p="$MK_R"
+  if _mk_inside_into "$1" "$p"; then
+    MK_J=in
+    MK_REL="$MK_R"
+    return 0
+  fi
+  MK_J=other
+  if [ -n "$2" ] && [ "${#p}" -eq "${#2}" ] &&
+    [ "$(mk_slug "$p" | tr 'A-Z' 'a-z')" = "$(printf '%s\n' "$2" | tr 'A-Z' 'a-z')" ]; then
+    MK_J=look
+  fi
+  return 0
+}
+
+# _mk_judge_folder <root> <folder-path> [folder-name]: judges each distinct stamp of the folder once and
+# sets MK_INS (stamps inside the root), MK_LOOKS (look-alike stamps; only with a name), one per line, each
+# line ending in a newline, and MK_INRELS ("relative-path<TAB>stamp" lines for the inside ones).
+_mk_judge_folder() {
+  local raw
+  MK_INS="" MK_LOOKS="" MK_INRELS=""
   while IFS= read -r raw; do
     [ -n "$raw" ] || continue
-    p=$(printf '%s\n' "$raw" | _mk_stamp_path)
-    if _mk_inside_rel "$1" "$p" >/dev/null; then
-      printf 'in\t%s\n' "$raw"
-    elif [ -n "$lname" ] && [ "$(mk_slug "$p" | tr 'A-Z' 'a-z')" = "$lname" ]; then
-      printf 'look\t%s\n' "$raw"
-    else
-      printf 'other\t%s\n' "$raw"
-    fi
-  done
+    _mk_judge_into "$1" "$3" "$raw"
+    case "$MK_J" in
+      in) MK_INS="$MK_INS$raw$MK_NL"; MK_INRELS="$MK_INRELS$MK_REL$MK_TAB$raw$MK_NL" ;;
+      look) MK_LOOKS="$MK_LOOKS$raw$MK_NL" ;;
+    esac
+  done <<EOF2
+$(_mk_raw_stamps "$2")
+EOF2
+}
+
+# _mk_grep_inside <folder-path>: the chat files in the folder that hold a stamp listed in MK_INS (set by
+# _mk_judge_folder), one path per line.
+_mk_grep_inside() {
+  local raw n=0
+  local -a pats
+  while IFS= read -r raw; do
+    [ -n "$raw" ] || continue
+    pats[n]="-e"
+    pats[n + 1]="$raw"
+    n=$((n + 2))
+  done <<EOF2
+$MK_INS
+EOF2
+  [ "$n" -gt 0 ] || return 0
+  grep -l -F "${pats[@]}" -- "$1"/*.jsonl 2>/dev/null
+  return 0
 }
 
 # _mk_started_in <root> <chat-file>: succeeds when the chat's first stamp is the root itself.
@@ -102,39 +156,24 @@ _mk_started_in() {
   local first
   first=$(_mk_first_stamps "$2" | cut -f 2-)
   [ -n "$first" ] || return 1
-  [ "$(_mk_inside_rel "$1" "$(printf '%s\n' "$first" | _mk_stamp_path)")" = "." ]
+  _mk_stamp_into "$first"
+  _mk_inside_into "$1" "$MK_R" && [ "$MK_R" = "." ]
 }
 
-# _mk_inside_chats <root> <folder-path>: the chat files in the folder that carry a stamp that is the root
-# or inside it, one path per line.
-_mk_inside_chats() {
-  local j raw n=0
-  local -a pats
-  while IFS="$MK_TAB" read -r j raw; do
-    [ "$j" = in ] || continue
-    pats[n]="-e"
-    pats[n + 1]="$raw"
-    n=$((n + 2))
-  done <<EOF2
-$(_mk_raw_stamps "$2" | _mk_judge_stamps "$1")
-EOF2
-  [ "$n" -gt 0 ] || return 0
-  grep -l -F "${pats[@]}" -- "$2"/*.jsonl 2>/dev/null
-  return 0
-}
-
-# _mk_folder_judge <root> <folder-path>: "group<TAB>all|part" from the folder's stamps, or nothing.
-# The group is the path, relative to the root, of the stamp whose slug is the folder's name, else the
-# shortest one inside the root.
+# _mk_folder_judge <root> <folder-path>: sets MK_FJ to "group<TAB>all|part" from the folder's stamps, or
+# to "" when no stamp is inside the root. The group is the path, relative to the root, of the stamp whose
+# slug is the folder's name, else the shortest one inside the root.
 _mk_folder_judge() {
-  local root="$1" d="$2" name j raw p rel best="" bestlen=0 group="" ins="" f mode=part
+  local root="$1" d="$2" name rel raw p best="" bestlen=0 group="" f mode=part
+  MK_FJ=""
   name="${d##*/}"
-  while IFS="$MK_TAB" read -r j raw; do
-    [ "$j" = in ] || continue
-    ins="$ins$raw$MK_NL"
-    p=$(printf '%s\n' "$raw" | _mk_stamp_path)
-    rel=$(_mk_inside_rel "$root" "$p")
-    if [ "$(mk_slug "$p")" = "$name" ]; then
+  _mk_judge_folder "$root" "$d" ""
+  [ -n "$MK_INS" ] || return 0
+  while IFS="$MK_TAB" read -r rel raw; do
+    [ -n "$raw" ] || continue
+    _mk_stamp_into "$raw"
+    p="$MK_R"
+    if [ "${#p}" -eq "${#name}" ] && [ "$(mk_slug "$p")" = "$name" ]; then
       group="$rel"
     fi
     if [ -z "$best" ] || [ "${#rel}" -lt "$bestlen" ]; then
@@ -142,37 +181,33 @@ _mk_folder_judge() {
       bestlen="${#rel}"
     fi
   done <<EOF2
-$(_mk_raw_stamps "$d" | _mk_judge_stamps "$root")
+$MK_INRELS
 EOF2
-  [ -n "$best" ] || return 0
   [ -n "$group" ] || group="$best"
   while IFS="$MK_TAB" read -r f raw; do
-    case "$MK_NL$ins" in *"$MK_NL$raw$MK_NL"*) mode=all; break ;; esac
+    case "$MK_NL$MK_INS" in *"$MK_NL$raw$MK_NL"*) mode=all; break ;; esac
   done <<EOF2
 $(_mk_first_stamps "$d"/*.jsonl)
 EOF2
-  printf '%s\t%s\n' "$group" "$mode"
+  MK_FJ="$group$MK_TAB$mode"
 }
 
 # _mk_folder_files <root> <folder-path> <all|part>: "own|outside|foreign<TAB>chat-file" lines, as set out
 # at the top of this file. In a "part" folder only "outside" lines are printed.
 _mk_folder_files() {
-  local root="$1" d="$2" j raw looks="" inside firsts f id imported stamped="" has_look=0 out=""
+  local root="$1" d="$2" raw firsts f id imported inside has_look=0 n=0 seen=0 nostamp=""
   _mk_has_chats "$d" || return 0
   if [ "$3" = part ]; then
+    _mk_judge_folder "$root" "$d" ""
     while IFS= read -r f; do
       [ -n "$f" ] && printf 'outside\t%s\n' "$f"
     done <<EOF2
-$(_mk_inside_chats "$root" "$d")
+$(_mk_grep_inside "$d")
 EOF2
     return 0
   fi
-  while IFS="$MK_TAB" read -r j raw; do
-    [ "$j" = look ] && looks="$looks$raw$MK_NL"
-  done <<EOF2
-$(_mk_raw_stamps "$d" | _mk_judge_stamps "$root" "${d##*/}")
-EOF2
-  if [ -z "$looks" ]; then
+  _mk_judge_folder "$root" "$d" "${d##*/}"
+  if [ -z "$MK_LOOKS" ]; then
     # No stamp in the folder is a look-alike, so no chat in it can be one.
     for f in "$d"/*.jsonl; do
       [ -f "$f" ] && printf 'own\t%s\n' "$f"
@@ -181,52 +216,56 @@ EOF2
   fi
   # Chats that import wrote here are the project's own, whatever their stamps say.
   imported="$MK_NL$(mk_record_list "$root" imported-chat)$MK_NL"
-  inside="$MK_NL$(_mk_inside_chats "$root" "$d")$MK_NL"
+  inside="$MK_NL$(_mk_grep_inside "$d")$MK_NL"
   firsts=$(_mk_first_stamps "$d"/*.jsonl)
   while IFS="$MK_TAB" read -r f raw; do
     [ -n "$f" ] || continue
-    stamped="$stamped$f$MK_NL"
+    seen=$((seen + 1))
     id="${f##*/}"
-    case "$imported" in *"$MK_NL${id%.jsonl}$MK_NL"*) out="${out}own$MK_TAB$f$MK_NL"; continue ;; esac
-    case "$MK_NL$looks" in
+    case "$imported" in *"$MK_NL${id%.jsonl}$MK_NL"*) printf 'own\t%s\n' "$f"; continue ;; esac
+    case "$MK_NL$MK_LOOKS" in
       *"$MK_NL$raw$MK_NL"*)
         has_look=1
         case "$inside" in
-          *"$MK_NL$f$MK_NL"*) out="${out}outside$MK_TAB$f$MK_NL" ;;
-          *) out="${out}foreign$MK_TAB$f$MK_NL" ;;
+          *"$MK_NL$f$MK_NL"*) printf 'outside\t%s\n' "$f" ;;
+          *) printf 'foreign\t%s\n' "$f" ;;
         esac ;;
-      *) out="${out}own$MK_TAB$f$MK_NL" ;;
+      *) printf 'own\t%s\n' "$f" ;;
     esac
   done <<EOF2
 $firsts
 EOF2
   for f in "$d"/*.jsonl; do
+    [ -f "$f" ] && n=$((n + 1))
+  done
+  [ "$n" -gt "$seen" ] || return 0
+  # Some chats have no stamp: nobody can tell whose they are if the folder holds a look-alike.
+  for f in "$d"/*.jsonl; do
     [ -f "$f" ] || continue
-    case "$MK_NL$stamped" in *"$MK_NL$f$MK_NL"*) continue ;; esac
+    case "$MK_NL$firsts$MK_NL" in *"$MK_NL$f$MK_TAB"*) continue ;; esac
     id="${f##*/}"
-    case "$imported" in *"$MK_NL${id%.jsonl}$MK_NL"*) out="${out}own$MK_TAB$f$MK_NL"; continue ;; esac
-    # No stamp: nobody can tell whose it is if the folder holds a look-alike.
+    case "$imported" in *"$MK_NL${id%.jsonl}$MK_NL"*) printf 'own\t%s\n' "$f"; continue ;; esac
     if [ "$has_look" -eq 1 ]; then
-      out="${out}foreign$MK_TAB$f$MK_NL"
+      printf 'foreign\t%s\n' "$f"
     else
-      out="${out}own$MK_TAB$f$MK_NL"
+      printf 'own\t%s\n' "$f"
     fi
   done
-  printf '%s' "$out"
 }
 
 # mk_discover_chats <root>: rows of "group<TAB>hidden-folder<TAB>all|part".
 # Only record lines written by import (mode "imported") count; every other folder is judged from its stamps.
+# Two names for one folder on disk (letter case on a file system that ignores it) give one row.
 mk_discover_chats() {
-  local root="$1" proj d name seen="" group folder mode judged
+  local root="$1" proj d name seen="" group folder mode
   root=$(mk_abs_path "$root")
   proj=$(mk_projects_dir)
 
   while IFS="$MK_TAB" read -r group folder mode; do
     [ "$mode" = imported ] || continue
     [ -n "$folder" ] && [ -d "$proj/$folder" ] || continue
-    case "$seen" in *"$MK_TAB$folder$MK_TAB"*) continue ;; esac
-    seen="$seen$MK_TAB$folder$MK_TAB"
+    _mk_listed "$proj" "$seen" "$folder" && continue
+    seen="$seen$folder$MK_NL"
     printf '%s\t%s\tall\n' "$group" "$folder"
   done <<EOF2
 $(mk_record_list "$root" chats)
@@ -236,13 +275,27 @@ EOF2
     [ -d "$d" ] || continue
     name="${d%/}"
     name="${name##*/}"
-    case "$seen" in *"$MK_TAB$name$MK_TAB"*) continue ;; esac
-    judged=$(_mk_folder_judge "$root" "${d%/}")
-    [ -n "$judged" ] || continue
-    seen="$seen$MK_TAB$name$MK_TAB"
-    printf '%s\t%s\t%s\n' "${judged%"$MK_TAB"*}" "$name" "${judged##*"$MK_TAB"}"
+    _mk_listed "$proj" "$seen" "$name" && continue
+    _mk_folder_judge "$root" "${d%/}"
+    [ -n "$MK_FJ" ] || continue
+    seen="$seen$name$MK_NL"
+    printf '%s\t%s\t%s\n' "${MK_FJ%"$MK_TAB"*}" "$name" "${MK_FJ##*"$MK_TAB"}"
   done
   return 0
+}
+
+# _mk_listed <projects-dir> <listed-names> <name>: succeeds when <name> is one of the listed folder names
+# (one per line), or the same folder on disk as one of them.
+_mk_listed() {
+  local s
+  while IFS= read -r s; do
+    [ -n "$s" ] || continue
+    [ "$s" = "$3" ] && return 0
+    [ "$1/$s" -ef "$1/$3" ] && return 0
+  done <<EOF2
+$2
+EOF2
+  return 1
 }
 
 # CLI "discover".

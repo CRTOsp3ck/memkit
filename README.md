@@ -91,7 +91,7 @@ Moving chats between a work device and a personal one is your call, under your e
 ## Where things live
 
 - `.claude/memory/`: the project memory, in areas, each with an `INDEX.md`.
-- `.claude/memkit.local`: this device's record (review dates, what has been sorted in).
+- `.claude/memkit.local`: this device's record: the project id, what has been sorted in, review dates, the chat folders import wrote, and the chats it imported.
 - `.claude/memkit-backups/`: copies made before any change, and set-aside copies.
 
 The plugin commands keep these out of git for you, through `.git/info/exclude`, so nothing is committed or changed for other people. Setup also writes a pointer into `.claude/settings.local.json`, which is excluded the same way. The script-only commands do not do this; see Script only above.
@@ -105,6 +105,7 @@ The plugin commands keep these out of git for you, through `.git/info/exclude`, 
 - Memories are matched by file name. Two different memories with one name in different areas count as the same memory when sorting in or merging.
 - Export goes by the folder each chat was started in. Claude Code turns `ws-b` and `ws/b` (and, on Mac and Windows, `WS-b` too) into one chat folder name, so their chats share one folder. Export leaves out the chats started in the look-alike folder and says how many; any of them that also worked in the project are packed only if you say so. In such a shared folder, chats with no folder in them at all are left out too, because nobody can tell whose they are.
 - To spot look-alikes, memkit rebuilds Claude Code's folder name from a path. For a very long path, or letters outside A to Z, the rebuilt name may differ, and a look-alike may then go unnoticed.
+- A session started through a symlink that points at a folder inside the project (not at the project folder itself) is judged as started outside it, so its chats are left out. They are counted, and packed with your yes, only if they also worked in the project by its real path.
 - Reopening chats under a different Claude account has not been tested.
 - Windows has not been tested yet beyond what the test suite covers on macOS bash 3.2. The Windows trial is not yet recorded.
 - Claude Code deletes chats older than `cleanupPeriodDays` (30 by default) when it starts. This can silently remove imported old chats. Import warns you; see Script only.

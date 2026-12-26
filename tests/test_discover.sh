@@ -163,3 +163,47 @@ test_inside_rel_symlink_root() { fx_new; real=$(fx_project real-ws); ln -s "$rea
                          fx_new; real=$(fx_project real-ws); ln -s "$real" "$HOME/link-ws"; fx_chat "$HOME/link-ws" s2
                          assert_eq ".	$(mk_slug "$HOME/link-ws")	all" "$(mk_discover_chats "$real")"
                          assert_contains "$(mk_export "$real" 2>/dev/null)" "chats_total=1"; }
+
+# _within <seconds> <command...>: runs the command in the background; fails if it is still running after
+# that long (and stops it), returning 2. Otherwise returns 0; output goes to $FX/within.out, exit code to $FX/within.rc.
+_within() { local s="$1" i=0 pid; shift; ( "$@" ) > "$FX/within.out" 2>&1 & pid=$!
+            while kill -0 "$pid" 2>/dev/null; do
+              if [ "$i" -ge $((s * 10)) ]; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; fail "still running after ${s}s: $*"; return 2; fi
+              sleep 0.1; i=$((i + 1))
+            done
+            wait "$pid"; echo $? > "$FX/within.rc"; return 0; }
+# A stamp is a folder a session worked in, always absolute: a relative "cwd" (a tool's input) is not one.
+test_relative_cwd_is_not_a_stamp() { fx_new; r=$(fx_project ws); mkdir -p "$r/src"; fx_chat "$r" s1; d="$(mk_projects_dir)/-Users-someone-other"; mkdir -p "$d"
+                         printf '{"type":"assistant","input":{"command":"ls","cwd":"src"}}\n' > "$d/t1.jsonl"
+                         printf '{"type":"assistant","input":{"cwd":"."}}\n{"cwd":""}\n{"cwd":".."}\n' > "$d/t2.jsonl"
+                         cd "$r" || return 1
+                         _within 10 mk_discover_chats "$r" || return 1; assert_eq ".	$(mk_slug "$r")	all" "$(cat "$FX/within.out")"
+                         _within 10 _mk_inside_rel "$r" src || return 1; _within 10 _mk_inside_rel "$r" . || return 1
+                         assert_exit 1 _mk_inside_rel "$r" src; assert_exit 1 _mk_inside_rel "$r" .; assert_exit 1 _mk_inside_rel "$r" ""; }
+test_tool_cwd_dot_not_outside() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; fx_chat "$HOME" h1
+                         printf '{"type":"assistant","input":{"command":"ls","cwd":"."}}\n' >> "$(mk_projects_dir)/$(mk_slug "$HOME")/h1.jsonl"
+                         cd "$r" || return 1
+                         _within 10 mk_outside_chats "$r" || return 1; assert_eq "" "$(cat "$FX/within.out")"
+                         _within 20 mk_export "$r" --include-outside --out "$HOME" || return 1
+                         assert_contains "$(cat "$FX/within.out")" "chats_total=1"; assert_contains "$(cat "$FX/within.out")" "outside_chats=0"; }
+test_first_absolute_stamp_is_start() { fx_new; r=$(fx_project ws); mkdir -p "$r/src"; d="$(mk_projects_dir)/-x-y"; mkdir -p "$d"
+                         printf '{"input":{"cwd":"src"}}\n{"cwd":"%s"}\n' "$r" > "$d/a1.jsonl"
+                         cd "$r" || return 1
+                         _within 10 mk_discover_chats "$r" || return 1; assert_eq ".	-x-y	all" "$(cat "$FX/within.out")"; }
+# Many stamps far from the root give no row (the fast path must still be right).
+test_discover_ignores_300_outside_stamps() { fx_new; r=$(fx_project work/ws); fx_chat "$r" s1; i=0
+                         while [ $i -lt 300 ]; do i=$((i + 1)); d="$(mk_projects_dir)/-o-$((i % 10))"; mkdir -p "$d"; p="$HOME/o$i/p"
+                           [ $((i % 2)) -eq 0 ] && mkdir -p "$p"; printf '{"cwd":"%s"}\n' "$p" >> "$d/c$((i % 7)).jsonl"; done
+                         assert_eq ".	$(mk_slug "$r")	all" "$(mk_discover_chats "$r")"; }
+# Two names for one folder on disk (a file system that ignores letter case) give one row.
+test_same_folder_two_spellings_one_row() { fx_new; r=$(fx_project dst/ws); D="$(mk_projects_dir)/$(mk_slug "$HOME/DST/ws")"; mkdir -p "$D"
+                         printf '{"cwd":"%s"}\n{"cwd":"%s"}\n' "$HOME/DST/ws" "$r" > "$D/c1.jsonl"
+                         printf '{"cwd":"%s"}\n{"cwd":"%s"}\n' "$HOME/dst-ws" "$r" > "$D/o1.jsonl"
+                         printf '{"cwd":"%s"}\n' "$HOME/dst-ws" > "$D/f1.jsonl"
+                         mk_record_add "$r" chats . "$(mk_slug "$r")" imported
+                         if [ -d "$(mk_projects_dir)/$(mk_slug "$r")" ]; then
+                           assert_eq 1 "$(mk_discover_chats "$r" | grep -c .)"; assert_eq 1 "$(mk_outside_chats "$r" | grep -c .)"
+                           out=$(mk_export "$r" 2>/dev/null); assert_contains "$out" "outside_chats=1"; assert_contains "$out" "foreign_chats=1"
+                         else
+                           assert_exit 0 mk_discover_chats "$r"
+                         fi; }

@@ -76,6 +76,20 @@ EOF2
   return 1
 }
 
+# _mk_u_disk_name <hidden-folder>: the name as it is spelt on disk, when a folder in the projects folder is
+# the same folder under another letter case (a file system that ignores case); else the name unchanged.
+_mk_u_disk_name() {
+  local proj c
+  proj=$(mk_projects_dir)
+  if [ -d "$proj/$1" ]; then
+    for c in "$proj"/*/; do
+      c="${c%/}"
+      if [ "$c" -ef "$proj/$1" ]; then printf '%s\n' "${c##*/}"; return 0; fi
+    done
+  fi
+  printf '%s\n' "$1"
+}
+
 # _mk_u_root_folder <root> <session-id>: hidden folder name of the root group, or exit-4 message.
 # With a session id, that session must have been started in the root (its first stamp is the root).
 _mk_u_root_folder() {
@@ -87,7 +101,7 @@ _mk_u_root_folder() {
       return 4
     fi
   elif [ -d "$(mk_projects_dir)/$(mk_slug "$root")" ]; then
-    f=$(mk_slug "$root")
+    f=$(_mk_u_disk_name "$(mk_slug "$root")")
   fi
   if [ -z "$f" ]; then
     echo "Cannot find this project's chat folder. Start Claude once in $root, exit, and run the import again." >&2
@@ -126,6 +140,7 @@ _mk_u_groups() {
       continue
     fi
     if [ "$target" = "." ]; then dest="$rootf"; else dest="$rootf-$(mk_slug "$target")"; fi
+    dest=$(_mk_u_disk_name "$dest")
     mkdir -p -- "$proj/$dest" || return 1
     cdir="$base/$n"
     for f in "${gdir}"*.jsonl; do

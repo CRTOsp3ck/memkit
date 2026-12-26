@@ -121,3 +121,10 @@ test_import_without_session_records_ids() { _near
 test_import_conflict_not_recorded() { _near; echo '{"different":1}' > "$d/s1.jsonl"
                          out=$(mk_import "$PACK" "$r" --session-id live); assert_contains "$out" "chats_conflict=1"
                          assert_eq "" "$(mk_record_list "$r" imported-chat)"; }
+test_import_records_disk_spelling() { src; fx_new; r=$(fx_project dst/ws repo); D="$(mk_projects_dir)/$(mk_slug "$HOME/DST/ws")"; mkdir -p "$D"
+                         printf '{"cwd":"%s"}\n' "$HOME/DST/ws" > "$D/live.jsonl"
+                         if [ -d "$(mk_projects_dir)/$(mk_slug "$r")" ]; then
+                           mk_import "$PACK" "$r" >/dev/null
+                           assert_contains "$(mk_record_list "$r" chats)" ".	${D##*/}	imported"
+                           assert_eq 1 "$(mk_discover_chats "$r" | grep -c "^\.	")"
+                         fi; }

@@ -9,35 +9,52 @@ mk_slug() {
   printf '%s\n' "$1" | sed 's/[^A-Za-z0-9]/-/g'
 }
 
-# A form used only for comparing paths.
-mk_norm_path() {
-  local p letter rest
-  p=$(printf '%s' "$1" | sed -e 's#\\#/#g' -e 's#//*#/#g')
+# _mk_norm_into <path>: sets MK_R to the form used only for comparing paths: every "\" becomes "/",
+# repeated "/" become one, "C:" becomes "/c", trailing "/" are dropped, and an empty result is "/".
+# Pure shell (no subprocess): it runs once or more for every stamp on the device.
+_mk_norm_into() {
+  local p="$1" s=/ dd=// letter rest t up=ABCDEFGHIJKLMNOPQRSTUVWXYZ low=abcdefghijklmnopqrstuvwxyz
+  p="${p//\\/$s}"
+  while [[ $p == *//* ]]; do p="${p//$dd/$s}"; done
   if [[ "$p" =~ ^([A-Za-z]):(/.*)?$ ]]; then
-    letter=$(printf '%s' "${BASH_REMATCH[1]}" | tr 'A-Z' 'a-z')
+    letter="${BASH_REMATCH[1]}"
     rest="${BASH_REMATCH[2]}"
+    case "$up" in *"$letter"*) t="${up%%$letter*}"; letter="${low:${#t}:1}" ;; esac
     p="/$letter$rest"
   fi
-  p=$(printf '%s' "$p" | sed 's#/*$##')
-  [ -z "$p" ] && p="/"
-  printf '%s\n' "$p"
+  while [[ $p == */ ]]; do p="${p%/}"; done
+  [ -n "$p" ] || p=/
+  MK_R="$p"
 }
 
-# mk_rel_path <root> <path>: "." if equal, relative path if inside, exit 1 if outside.
-mk_rel_path() {
+# A form used only for comparing paths (see _mk_norm_into).
+mk_norm_path() {
+  _mk_norm_into "$1"
+  printf '%s\n' "$MK_R"
+}
+
+# _mk_rel_into <root> <path>: sets MK_R to "." if equal or the relative path if inside, and succeeds;
+# fails if outside. Pure shell.
+_mk_rel_into() {
   local r p prefix
-  r=$(mk_norm_path "$1")
-  p=$(mk_norm_path "$2")
+  _mk_norm_into "$1"; r="$MK_R"
+  _mk_norm_into "$2"; p="$MK_R"
   if [ "$r" = "$p" ]; then
-    printf '.\n'
+    MK_R=.
     return 0
   fi
   prefix="$r/"
   [ "$r" = "/" ] && prefix="/"
   case "$p" in
-    "$prefix"*) printf '%s\n' "${p#"$prefix"}" ;;
-    *) return 1 ;;
+    "$prefix"*) MK_R="${p#"$prefix"}"; return 0 ;;
   esac
+  return 1
+}
+
+# mk_rel_path <root> <path>: "." if equal, relative path if inside, exit 1 if outside.
+mk_rel_path() {
+  _mk_rel_into "$1" "$2" || return 1
+  printf '%s\n' "$MK_R"
 }
 
 # Name of the hidden folder that holds <session-id>.jsonl.
