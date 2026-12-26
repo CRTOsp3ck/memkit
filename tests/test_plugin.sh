@@ -67,53 +67,67 @@ test_cleanup_period_shares_the_reader() { fx_new; _settings '{ "cleanupPeriodDay
 _pointer() { mkdir -p "$1/.claude"; printf '{\n  "permissions": { "allow": [] },\n  "autoMemoryDirectory": "%s"\n}\n' "$2" > "$1/.claude/settings.local.json"; }
 _c() { ( cd -- "$1" && pwd ); }
 _fr() { printf 'root=%s\nsource=%s' "$1" "$2"; }
+FR() { MKS find-root "$@" | grep -v "^start="; }
 test_find_root_no_settings_file() { fx_new; r=$(fx_project ws repo)
-                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(MKS find-root "$r/repo")"
+                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(FR "$r/repo")"
                          assert_no_file "$r/repo/.claude"; }
 test_find_root_pointer_to_memory_folder() { fx_new; r=$(fx_project ws repo); mkdir -p "$r/.claude/memory"; _pointer "$r/repo" "$r/.claude/memory"
-                         assert_eq "$(_fr "$(_c "$r")" pointer)" "$(MKS find-root "$r/repo")"
+                         assert_eq "$(_fr "$(_c "$r")" pointer)" "$(FR "$r/repo")"
                          _pointer "$r" "$r/.claude/memory"
-                         assert_eq "$(_fr "$(_c "$r")" pointer)" "$(MKS find-root "$r/")"; }
+                         assert_eq "$(_fr "$(_c "$r")" pointer)" "$(FR "$r/")"; }
 test_find_root_pointer_to_missing_folder() { fx_new; r=$(fx_project ws repo); _pointer "$r/repo" "$r/.claude/memory"
-                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(MKS find-root "$r/repo")"; }
+                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(FR "$r/repo")"; }
 test_find_root_pointer_not_memory_folder() { fx_new; r=$(fx_project ws repo); mkdir -p "$r/notes" "$r/.claude/memory/x"
                          _pointer "$r/repo" "$r/notes"
-                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(MKS find-root "$r/repo")"
+                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(FR "$r/repo")"
                          _pointer "$r/repo" "$r/.claude/memory/x"
-                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(MKS find-root "$r/repo")"; }
+                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(FR "$r/repo")"; }
 test_find_root_tilde_value() { fx_new; r=$(fx_project ws repo); mkdir -p "$r/.claude/memory"; _pointer "$r/repo" "~/ws/.claude/memory"
-                         assert_eq "$(_fr "$(_c "$r")" pointer)" "$(MKS find-root "$r/repo")"; }
+                         assert_eq "$(_fr "$(_c "$r")" pointer)" "$(FR "$r/repo")"; }
 test_find_root_spaces() { fx_new; r=$(fx_project "my ws" "re po"); mkdir -p "$r/.claude/memory"
-                         assert_eq "$(_fr "$(_c "$r/re po")" start)" "$(MKS find-root "$r/re po")"
+                         assert_eq "$(_fr "$(_c "$r/re po")" start)" "$(FR "$r/re po")"
                          _pointer "$r/re po" "$r/.claude/memory"
-                         assert_eq "$(_fr "$(_c "$r")" pointer)" "$(MKS find-root "$r/re po")"; }
+                         assert_eq "$(_fr "$(_c "$r")" pointer)" "$(FR "$r/re po")"; }
 test_find_root_refuses() { fx_new; assert_exit 2 MKS find-root; assert_exit 2 MKS find-root "$FX/nope"; assert_exit 2 MKS find-root a b; }
 
 # Fix round 1: only absolute values count, the root is printed in its plain form, and never the home folder or above.
 test_find_root_relative_value_ignored() { fx_new; r=$(fx_project ws repo); mkdir -p "$r/.claude/memory"; _pointer "$r/repo" "../.claude/memory"
-                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$( cd "$r/repo" && MKS find-root "$r/repo")"
-                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$( cd / && MKS find-root "$r/repo")"
+                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$( cd "$r/repo" && FR "$r/repo")"
+                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$( cd / && FR "$r/repo")"
                          _pointer "$r/repo" ".claude/memory"; mkdir -p "$r/repo/.claude/memory"
-                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$( cd "$r/repo" && MKS find-root "$r/repo")"; }
+                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$( cd "$r/repo" && FR "$r/repo")"; }
 test_find_root_dotdot_value() { fx_new; r=$(fx_project ws repo); mkdir -p "$r/.claude/memory"; _pointer "$r/repo" "$r/repo/../.claude/memory"
-                         assert_eq "$(_fr "$(_c "$r")" pointer)" "$(MKS find-root "$r/repo")"
+                         assert_eq "$(_fr "$(_c "$r")" pointer)" "$(FR "$r/repo")"
                          _pointer "$r" "$r/repo/../.claude/memory/"
-                         assert_eq "$(_fr "$(_c "$r")" pointer)" "$(MKS find-root "$r")"; }
+                         assert_eq "$(_fr "$(_c "$r")" pointer)" "$(FR "$r")"; }
 test_find_root_start_normalised() { fx_new; r=$(fx_project ws repo); mkdir -p "$r/.claude/memory"; _pointer "$r" "$r/.claude/memory"
                          for s in "$r/" "$r/." "$r/repo/.." "$r//"; do
-                           assert_eq "$(_fr "$(_c "$r")" pointer)" "$(MKS find-root "$s")"
+                           assert_eq "$(_fr "$(_c "$r")" pointer)" "$(FR "$s")"
                          done
-                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(MKS find-root "$r/repo/./")"
-                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(cd "$r" && MKS find-root repo)"; }
+                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(FR "$r/repo/./")"
+                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(cd "$r" && FR repo)"; }
 test_find_root_symlinked_start_keeps_its_spelling() { fx_new; r=$(fx_project ws); mkdir -p "$r/.claude/memory"; ln -s "$r" "$HOME/link"
                          _pointer "$r" "$r/.claude/memory"
-                         assert_eq "$(_fr "$(_c "$HOME/link")" pointer)" "$(MKS find-root "$HOME/link")"; }
+                         assert_eq "$(_fr "$(_c "$HOME/link")" pointer)" "$(FR "$HOME/link")"; }
 test_find_root_never_home_or_above() { fx_new; mkdir -p "$HOME/.claude/memory" "$FX/.claude/memory"; r=$(fx_project ws repo)
                          for v in "~/.claude/memory" "$HOME/.claude/memory" "$HOME/./.claude/memory" "$FX/.claude/memory" "$HOME/../.claude/memory" "/.claude/memory"; do
                            _pointer "$r/repo" "$v"
-                           assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(MKS find-root "$r/repo")"
+                           assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(FR "$r/repo")"
                          done
                          ln -s "$HOME" "$FX/homelink"; _pointer "$r/repo" "$FX/homelink/.claude/memory"
-                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(MKS find-root "$r/repo")"
+                         assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(FR "$r/repo")"
                          _pointer "$HOME" "$HOME/.claude/memory"
-                         assert_eq "$(_fr "$(_c "$HOME")" start)" "$(MKS find-root "$HOME")"; }
+                         assert_eq "$(_fr "$(_c "$HOME")" start)" "$(FR "$HOME")"; }
+# find-root also prints start=<the start folder in plain full form>, so a skill can offer it as the project.
+test_find_root_prints_start() { fx_new; r=$(fx_project ws repo); mkdir -p "$r/.claude/memory"; _pointer "$r/repo" "$r/.claude/memory"
+                         assert_eq "root=$(_c "$r")
+start=$(_c "$r/repo")
+source=pointer" "$(MKS find-root "$r/repo/./")"
+                         mkdir -p "$r/x y"
+                         assert_eq "root=$(_c "$r/x y")
+start=$(_c "$r/x y")
+source=start" "$(cd "$r" && MKS find-root "x y/")"
+                         ln -s "$r" "$HOME/link"; _pointer "$r" "$r/.claude/memory"
+                         assert_eq "root=$(_c "$HOME/link")
+start=$(_c "$HOME/link")
+source=pointer" "$(MKS find-root "$HOME/link")"; }

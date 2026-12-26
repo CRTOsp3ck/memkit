@@ -40,7 +40,7 @@ This keeps the project's memory folder, `<root>/.claude/memory/`, in order. Firs
 
 ## 1. Project root
 
-1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints `root=<path>` and `source=pointer` or `source=start`; `<root>` is the `root` value.
+1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints `root=<path>`, `start=<path>` and `source=pointer` or `source=start`; `<root>` is the `root` value.
 2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" map.md`. If no line it prints is exactly `map.md`, tell the user this project's memory is not set up and to run `/memkit:setup`. End the run.
 3. If `<only>` is not empty, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" INDEX.md`. If no line is exactly `<only>/INDEX.md`, tell the user there is no area named `<only>`, list the areas, and end the run.
 4. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. A line `.` means `<root>` is a git repo.

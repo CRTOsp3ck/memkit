@@ -44,7 +44,7 @@ mk_user_setting() {
   printf '%s=%s\n' "$1" "$(_mk_json_value "$(_mk_config_dir)/settings.json" "$1")"
 }
 
-# mk_find_root <start>: CLI "find-root". Prints root=<path> and source=pointer|start, the path in the plain
+# mk_find_root <start>: CLI "find-root". Prints root=<path>, start=<path> and source=pointer|start, paths in the plain
 # form `cd && pwd` gives (no trailing slash, no "." or ".." parts). When <start>/.claude/settings.local.json
 # holds an autoMemoryDirectory that is absolute (a "~/" at the front means the home folder), ends in
 # /.claude/memory and names an existing folder, the root is that folder's parent's parent (source=pointer),
@@ -68,9 +68,9 @@ mk_find_root() {
     # The home folder, or a folder above it, is never a project root taken from a pointer.
     if [ -z "$home" ] || ! _mk_inside_into "$root" "$home"; then
       [ "$root" -ef "$start" ] && root="$start"
-      printf 'root=%s\nsource=pointer\n' "$root"
+      printf 'root=%s\nstart=%s\nsource=pointer\n' "$root" "$start"
       return 0
     fi
   fi
-  printf 'root=%s\nsource=start\n' "$start"
+  printf 'root=%s\nstart=%s\nsource=start\n' "$start" "$start"
 }
