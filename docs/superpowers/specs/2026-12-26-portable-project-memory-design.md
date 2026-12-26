@@ -305,6 +305,22 @@ What this asks of the build:
 - Each of the three levels in 5.8 is tried on the Mac by blocking the part in question (plugin not installed; memory setting removed).
 - Reopening a chat under a different Claude account is unproven and not needed: both devices use the same account. Import still warns if the accounts differ.
 
+### Results of the command trials on the Mac (2026-12-27)
+
+Run on made-up scratch projects, in unattended sessions with the questions answered by the builder, and every result checked on disk. Claude Code 2.1.358, `/bin/bash` 3.2.57.
+
+| Trial | Result |
+|---|---|
+| Export | Found the one chat started in the home folder that had worked in the project, stopped and asked; on "no" the pack held only the project's own chats and memory. |
+| Import into a fresh folder | Chats, memories and `CLAUDE.md` added; imported chats byte-identical to the source; the record lists each imported chat. |
+| Reopen an imported chat | `claude --resume <id>` from the new folder works. Same chat id, the file is continued in place, and its first `cwd` entry stays the folder it was first started in. |
+| Return trip | Export from the second folder packs the imported and resumed chats; import back replaces the shorter copy with the longer one and keeps the shorter one in the backups folder, byte-identical. |
+| Setup, two runs | Stops when the pointer files cannot be written and says what to create; with the pointers in place it drafts the map, waits, sorts old memories in (hidden originals byte-identical), shows the `CLAUDE.md` change, waits, backs up, writes. No `.gitignore` touched. |
+| Review from a child repo | Says the session was started inside the project and waits; an overdue memory is moved to `archive/` on a yes, never deleted; kept memories are recorded as reviewed. |
+| Level | With the project's memory setting ignored, setup reports `Chats plus read-only memory`. |
+
+Not covered by these trials: a session with a person answering the permission prompts (an unattended session refuses every write to a `.claude/settings.local.json`, so those three files were created by hand); a real project; Windows and Git Bash (only bash 3.2 exists on the Mac, so nothing has run on a newer bash or on GNU tools).
+
 ## 7. Calls I made (not decided by the user)
 
 - The working name `memkit` and the four command names.
