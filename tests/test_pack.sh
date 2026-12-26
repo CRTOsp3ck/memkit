@@ -128,3 +128,6 @@ test_export_no_collision_key() { fx_new; r=$(fx_project ws); fx_chat "$r" s1
                          case "$(cat "$FX/err")" in *"same folder name"*) fail "foreign line printed" ;; esac; }
 test_outside_chats_counts_collision() { _collide
                          assert_eq "$n	1" "$(mk_outside_chats "$r")"; }
+test_export_collision_sibling_exists() { _collide; mkdir -p "$HOME/ws-b"
+                         out=$(mk_export "$r" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         assert_eq "c1 c4 " "$(_chats "$p")"; assert_contains "$out" "outside_chats=1"; assert_contains "$out" "foreign_chats=2"; }

@@ -28,14 +28,17 @@ _mk_u_cleanup_period() {
 }
 
 # _mk_u_chat <incoming file> <incoming side dir> <dest folder> <conflict dir>
+# Sets MK_U_WROTE to 1 when it wrote the chat into <dest folder> (added or replaced), else 0.
 _mk_u_chat() {
   local in="$1" inside="$2" destdir="$3" cdir="$4" id dest bk bf
+  MK_U_WROTE=0
   id="${in##*/}"
   id="${id%.jsonl}"
   dest="$destdir/$id.jsonl"
   if [ ! -e "$dest" ]; then
     _mk_u_put "$in" "$dest" || return 1
     MK_U_ADDED=$((MK_U_ADDED + 1))
+    MK_U_WROTE=1
     if [ -n "$(find "$dest" -prune -mtime +"$MK_U_PERIOD")" ]; then MK_U_RISK=$((MK_U_RISK + 1)); fi
   elif cmp -s -- "$in" "$dest"; then
     MK_U_SKIPPED=$((MK_U_SKIPPED + 1))
@@ -47,6 +50,7 @@ _mk_u_chat() {
     _mk_cp -p "$dest" "$bf" || return 1
     _mk_u_put "$in" "$dest" || return 1
     MK_U_REPLACED=$((MK_U_REPLACED + 1))
+    MK_U_WROTE=1
   elif [ "$(wc -c < "$dest")" -gt "$(wc -c < "$in")" ] && _mk_u_prefix_of "$in" "$dest"; then
     MK_U_SKIPPED=$((MK_U_SKIPPED + 1))
   else
@@ -104,7 +108,7 @@ _mk_u_claude_md() {
 
 # _mk_u_groups <unpacked> <root> <root-folder> <pack> <maps>: imports every chat group.
 _mk_u_groups() {
-  local un="$1" root="$2" rootf="$3" pack="$4" maps="$5" proj g n gdir target dest f cdir base
+  local un="$1" root="$2" rootf="$3" pack="$4" maps="$5" proj g n gdir target dest f cdir base cid
   proj=$(mk_projects_dir)
   base="${pack%.tar.gz}-conflicts"
   MK_U_PENDING=""
@@ -127,6 +131,11 @@ _mk_u_groups() {
     for f in "${gdir}"*.jsonl; do
       [ -f "$f" ] || continue
       _mk_u_chat "$f" "${f%.jsonl}" "$proj/$dest" "$cdir" || return 1
+      # Each chat written here is recorded by id, so export knows it as the project's own.
+      if [ "$MK_U_WROTE" = 1 ]; then
+        cid="${f##*/}"
+        mk_record_add "$root" imported-chat "${cid%.jsonl}" || return 1
+      fi
     done
     mk_record_add "$root" chats "$target" "$dest" imported
   done

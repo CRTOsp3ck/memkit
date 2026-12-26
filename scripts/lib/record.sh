@@ -2,6 +2,8 @@
 #   id<TAB><project-id>
 #   chats<TAB><group><TAB><hidden-folder><TAB>imported   (written by import for each folder it put chats in;
 #     only lines with mode "imported" are read; any other chats line is ignored: see discover.sh)
+#   imported-chat<TAB><session-id>   (written by import for each chat it wrote into a chat folder; export
+#     treats that chat as the project's own whatever its stamps say)
 #   sorted<TAB><hidden-folder><TAB><memory-file-name>   (a line without the file name is ignored)
 #   reviewed<TAB><memory-file-name><TAB><YYYY-MM-DD>     (one line per file name; the latest date counts)
 

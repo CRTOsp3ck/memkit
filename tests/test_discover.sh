@@ -144,3 +144,22 @@ test_outside_chats_windows_collision() { fx_new; p="$(mk_projects_dir)/C--Users-
                          printf '{"cwd":"C:\\\\Users\\\\a\\\\ws-b","sessionId":"w3"}\n{"cwd":"C:\\\\Users\\\\a\\\\ws\\\\b","sessionId":"w3"}\n' > "$p/w3.jsonl"
                          assert_eq "b	C--Users-a-ws-b	all" "$(mk_discover_chats /c/Users/a/ws 2>/dev/null)"
                          assert_eq "C--Users-a-ws-b	1" "$(mk_outside_chats /c/Users/a/ws 2>/dev/null)"; }
+# "Inside the root" also asks the file system: the same folder in another letter case, or through a symlink.
+test_inside_rel_string_and_missing() { fx_new; r=$(fx_project ws); mkdir -p "$HOME/ws-b"
+                         assert_eq "not-made/x" "$(_mk_inside_rel "$r" "$r/not-made/x")"
+                         assert_exit 1 _mk_inside_rel "$r" "$HOME/nope/ws"; assert_exit 1 _mk_inside_rel "$r" "$HOME/ws-b"
+                         assert_exit 1 _mk_inside_rel "$r" "$HOME"; }
+test_inside_rel_other_case() { fx_new; r=$(fx_project ws repo); d="$(mk_projects_dir)/$(mk_slug "$r")"; mkdir -p "$d"
+                         printf '{"cwd":"%s","sessionId":"k1"}\n{"cwd":"%s","sessionId":"k1"}\n' "$HOME/WS" "$HOME/WS/Repo" > "$d/k1.jsonl"
+                         out=$(mk_export "$r" 2>/dev/null); rc=$?; assert_eq 0 "$rc"
+                         if [ -d "$HOME/WS" ]; then
+                           assert_eq ".	$(mk_slug "$r")	all" "$(mk_discover_chats "$r")"
+                           assert_eq "Repo" "$(_mk_inside_rel "$r" "$HOME/WS/Repo")"
+                           assert_contains "$out" "chats_total=1"; assert_contains "$out" "foreign_chats=0"
+                         fi; }
+test_inside_rel_symlink_root() { fx_new; real=$(fx_project real-ws); ln -s "$real" "$HOME/link-ws"; fx_chat "$real" s1
+                         assert_eq ".	$(mk_slug "$real")	all" "$(mk_discover_chats "$HOME/link-ws")"
+                         assert_contains "$(mk_export "$HOME/link-ws" --out "$HOME" 2>/dev/null)" "chats_total=1"
+                         fx_new; real=$(fx_project real-ws); ln -s "$real" "$HOME/link-ws"; fx_chat "$HOME/link-ws" s2
+                         assert_eq ".	$(mk_slug "$HOME/link-ws")	all" "$(mk_discover_chats "$real")"
+                         assert_contains "$(mk_export "$real" 2>/dev/null)" "chats_total=1"; }

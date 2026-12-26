@@ -9,8 +9,10 @@
 #   part  no such evidence, but some chat in it carries a stamp inside the root.
 #   (no row) anything else.
 # Files in an "all" folder (named N), unless the user named the folder with --extra:
-#   own      first stamp inside the root; or outside it with a slug other than N (imported, or continued
-#            here); or no stamp, when the folder holds no look-alike.
+#   own      written here by import (record "imported-chat", whatever its stamps); first stamp inside the
+#            root; or outside it with a slug other than N (imported, or continued here); or no stamp, when
+#            the folder holds no look-alike.
+# "Inside the root" is always decided by _mk_inside_rel (the strings, then the file system).
 #   outside  a look-alike (first stamp outside the root, slug equal to N without letter case: started in
 #            another folder that shares this folder name) that carries a stamp inside the root.
 #   foreign  a look-alike with no stamp inside the root; or no stamp, when the folder holds a look-alike.
@@ -52,6 +54,30 @@ _mk_stamp_path() {
   sed -e 's/^"cwd":"//' -e 's/"$//' -e 's/\\\\/\\/g'
 }
 
+# _mk_inside_rel <root> <path>: the one test for "inside the root". Prints the path relative to the root
+# ("." for the root itself) and succeeds when the path is the root or inside it; fails otherwise.
+# First by the strings (mk_rel_path). Then, when the path's folder exists on this device, by the file
+# system: walking up from it, a folder that is the same folder as the root ([ -ef ]) makes it inside, with
+# the part walked as its relative path. That catches another letter case on a file system that ignores
+# case, and a root reached through a symlink. A folder that does not exist is judged by the strings alone.
+_mk_inside_rel() {
+  local d rel=""
+  mk_rel_path "$1" "$2" && return 0
+  [ -d "$1" ] || return 1
+  d=$(mk_norm_path "$2")
+  while [ -d "$d" ]; do
+    if [ "$d" -ef "$1" ]; then
+      printf '%s\n' "${rel:-.}"
+      return 0
+    fi
+    [ "$d" != / ] || return 1
+    rel="${d##*/}${rel:+/$rel}"
+    d="${d%/*}"
+    [ -n "$d" ] || d=/
+  done
+  return 1
+}
+
 # _mk_judge_stamps <root> [folder-name]: reads raw stamps on stdin and prints "in|look|other<TAB>raw".
 # in: the root or inside it. look: outside it, and its slug equals the folder name without letter case
 # (only when a name is given). other: anything else.
@@ -61,7 +87,7 @@ _mk_judge_stamps() {
   while IFS= read -r raw; do
     [ -n "$raw" ] || continue
     p=$(printf '%s\n' "$raw" | _mk_stamp_path)
-    if mk_rel_path "$1" "$p" >/dev/null; then
+    if _mk_inside_rel "$1" "$p" >/dev/null; then
       printf 'in\t%s\n' "$raw"
     elif [ -n "$lname" ] && [ "$(mk_slug "$p" | tr 'A-Z' 'a-z')" = "$lname" ]; then
       printf 'look\t%s\n' "$raw"
@@ -76,7 +102,7 @@ _mk_started_in() {
   local first
   first=$(_mk_first_stamps "$2" | cut -f 2-)
   [ -n "$first" ] || return 1
-  [ "$(mk_rel_path "$1" "$(printf '%s\n' "$first" | _mk_stamp_path)")" = "." ]
+  [ "$(_mk_inside_rel "$1" "$(printf '%s\n' "$first" | _mk_stamp_path)")" = "." ]
 }
 
 # _mk_inside_chats <root> <folder-path>: the chat files in the folder that carry a stamp that is the root
@@ -107,7 +133,7 @@ _mk_folder_judge() {
     [ "$j" = in ] || continue
     ins="$ins$raw$MK_NL"
     p=$(printf '%s\n' "$raw" | _mk_stamp_path)
-    rel=$(mk_rel_path "$root" "$p")
+    rel=$(_mk_inside_rel "$root" "$p")
     if [ "$(mk_slug "$p")" = "$name" ]; then
       group="$rel"
     fi
@@ -131,7 +157,7 @@ EOF2
 # _mk_folder_files <root> <folder-path> <all|part>: "own|outside|foreign<TAB>chat-file" lines, as set out
 # at the top of this file. In a "part" folder only "outside" lines are printed.
 _mk_folder_files() {
-  local root="$1" d="$2" j raw looks="" inside firsts f stamped="" has_look=0 out=""
+  local root="$1" d="$2" j raw looks="" inside firsts f id imported stamped="" has_look=0 out=""
   _mk_has_chats "$d" || return 0
   if [ "$3" = part ]; then
     while IFS= read -r f; do
@@ -153,11 +179,15 @@ EOF2
     done
     return 0
   fi
+  # Chats that import wrote here are the project's own, whatever their stamps say.
+  imported="$MK_NL$(mk_record_list "$root" imported-chat)$MK_NL"
   inside="$MK_NL$(_mk_inside_chats "$root" "$d")$MK_NL"
   firsts=$(_mk_first_stamps "$d"/*.jsonl)
   while IFS="$MK_TAB" read -r f raw; do
     [ -n "$f" ] || continue
     stamped="$stamped$f$MK_NL"
+    id="${f##*/}"
+    case "$imported" in *"$MK_NL${id%.jsonl}$MK_NL"*) out="${out}own$MK_TAB$f$MK_NL"; continue ;; esac
     case "$MK_NL$looks" in
       *"$MK_NL$raw$MK_NL"*)
         has_look=1
@@ -173,6 +203,8 @@ EOF2
   for f in "$d"/*.jsonl; do
     [ -f "$f" ] || continue
     case "$MK_NL$stamped" in *"$MK_NL$f$MK_NL"*) continue ;; esac
+    id="${f##*/}"
+    case "$imported" in *"$MK_NL${id%.jsonl}$MK_NL"*) out="${out}own$MK_TAB$f$MK_NL"; continue ;; esac
     # No stamp: nobody can tell whose it is if the folder holds a look-alike.
     if [ "$has_look" -eq 1 ]; then
       out="${out}foreign$MK_TAB$f$MK_NL"

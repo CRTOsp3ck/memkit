@@ -99,3 +99,25 @@ test_import_refuses_session_started_elsewhere() { src; fx_new; r=$(fx_project ws
                          assert_eq 4 "$rc"
                          assert_contains "$(cat "$FX/err")" "This session was not started in $r. Start Claude Code in $r and run the import again."
                          assert_no_file "$r/.claude"; assert_eq "" "$(find "$(mk_projects_dir)" -name 's1.jsonl' -o -name 's2.jsonl')"; }
+# Import records the session ids it writes; such a chat is the project's own whatever its stamps say.
+_near() { NEAR=$(mktemp -d "$MK_RUN_TMP/near.XXXXXX")
+          fx_new; mkdir -p "$NEAR/my_game"; fx_chat "$NEAR/my_game" s1; fx_side "$NEAR/my_game" s1
+          k=$(mktemp -d "$MK_RUN_TMP/keep.XXXXXX"); PACK=$(mk_export "$NEAR/my_game" --out "$k" 2>/dev/null | sed -n 's/^pack=//p')
+          fx_new; mkdir -p "$NEAR/my-game"; r="$NEAR/my-game"; fx_chat "$r" live; d="$(mk_projects_dir)/$(mk_slug "$r")"; }
+test_import_near_path_chat_returns() { _near
+                         [ "$(mk_slug "$NEAR/my_game")" = "$(mk_slug "$r")" ] || fail "fixture: names differ"
+                         mk_import "$PACK" "$r" --session-id live >/dev/null
+                         assert_eq "s1" "$(mk_record_list "$r" imported-chat)"
+                         out=$(mk_export "$r" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         assert_contains "$(tar -tzf "$p")" "/s1.jsonl"; assert_contains "$out" "foreign_chats=0"
+                         printf '{"cwd":"%s","sessionId":"look1"}\n' "$NEAR/my_game" > "$d/look1.jsonl"
+                         out=$(mk_export "$r" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p'); l=$(tar -tzf "$p")
+                         assert_contains "$l" "/s1.jsonl"; assert_contains "$out" "foreign_chats=1"
+                         case "$l" in *look1*) fail "native look-alike packed" ;; esac
+                         mk_import "$PACK" "$r" --session-id live >/dev/null
+                         assert_eq 1 "$(mk_record_list "$r" imported-chat | grep -c -x s1)"; }
+test_import_without_session_records_ids() { _near
+                         mk_import "$PACK" "$r" >/dev/null; assert_eq "s1" "$(mk_record_list "$r" imported-chat)"; }
+test_import_conflict_not_recorded() { _near; echo '{"different":1}' > "$d/s1.jsonl"
+                         out=$(mk_import "$PACK" "$r" --session-id live); assert_contains "$out" "chats_conflict=1"
+                         assert_eq "" "$(mk_record_list "$r" imported-chat)"; }
