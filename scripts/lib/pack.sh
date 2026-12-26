@@ -1,8 +1,9 @@
 # Export: packs one project's memory, CLAUDE.md and chats into one .tar.gz.
 
 # _mk_cp <flags> <from> <to>: cp that names the file on failure.
+# MK_CP_STOPPED can replace the closing words of the message (import sets it).
 _mk_cp() {
-  cp "$1" -- "$2" "$3" || { echo "memkit: could not copy $2; export stopped, no pack written" >&2; return 1; }
+  cp "$1" -- "$2" "$3" || { echo "memkit: could not copy $2; ${MK_CP_STOPPED:-export stopped, no pack written}" >&2; return 1; }
 }
 
 # _mk_merge_side <from-dir> <to-dir>: copies every file; a file already in <to-dir> stays.

@@ -1,0 +1,66 @@
+# Source helpers: build a project in its own fake home, export it, keep the pack.
+# The keep folder lives under $MK_RUN_TMP, so fx_new does not remove it and run.sh does.
+_src_build() {
+  fx_new; local r k s1
+  r=$(fx_project ws repo); fx_chat "$r" s1; fx_side "$r" s1; fx_chat "$r/repo" s2
+  fx_memory "$r" promo recon; echo "# notes" > "$r/CLAUDE.md"
+  s1="$(mk_projects_dir)/$(mk_slug "$r")/s1.jsonl"
+  [ -z "$1" ] || touch -t "$1" "$s1"
+  k=$(mktemp -d "$MK_RUN_TMP/keep.XXXXXX")
+  PACK=$(mk_export "$r" --out "$k" 2>/dev/null | sed -n 's/^pack=//p')
+  SRC_S1_COPY="$k/s1.copy"; cp -p "$s1" "$SRC_S1_COPY"
+}
+src() { _src_build ""; }
+src_with_old_chat() { _src_build 202001010000; }
+src_empty() { fx_new; local r k; r=$(fx_project bare); k=$(mktemp -d "$MK_RUN_TMP/keep.XXXXXX")
+              PACK=$(mk_export "$r" --out "$k" 2>/dev/null | sed -n 's/^pack=//p'); }
+
+test_import_roundtrip_new_path() { src; p=$PACK; fx_new; r=$(fx_project other/place/ws repo); fx_chat "$r" live
+                         out=$(mk_import "$p" "$r" --session-id live); d="$(mk_projects_dir)/$(mk_slug "$r")"
+                         assert_contains "$out" "chats_added=2"; assert_file "$d/s1.jsonl"; assert_file "$d/s1/subagents/a.jsonl"
+                         assert_file "$(mk_projects_dir)/$(mk_slug "$r")-repo/s2.jsonl"; assert_contains "$out" "claude_md=copied"; }
+test_import_chat_bytes_unchanged() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live; mk_import "$PACK" "$r" --session-id live >/dev/null
+                         cmp -s "$SRC_S1_COPY" "$(mk_projects_dir)/$(mk_slug "$r")/s1.jsonl" || fail "chat was rewritten"; }
+test_import_twice_adds_nothing() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live; mk_import "$PACK" "$r" --session-id live >/dev/null
+                         out=$(mk_import "$PACK" "$r" --session-id live)
+                         assert_contains "$out" "chats_added=0"; assert_contains "$out" "chats_replaced=0"; assert_contains "$out" "chats_conflict=0"; }
+test_import_incoming_longer_replaces_with_backup() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live
+                         d="$(mk_projects_dir)/$(mk_slug "$r")"; head -1 "$SRC_S1_COPY" > "$d/s1.jsonl"
+                         out=$(mk_import "$PACK" "$r" --session-id live); assert_contains "$out" "chats_replaced=1"
+                         assert_eq 1 "$(find "$r/.claude/memkit-backups" -name s1.jsonl | wc -l | tr -d ' ')"; }
+test_import_local_longer_kept() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live; d="$(mk_projects_dir)/$(mk_slug "$r")"
+                         cp "$SRC_S1_COPY" "$d/s1.jsonl"; echo '{"more":1}' >> "$d/s1.jsonl"; n=$(wc -l < "$d/s1.jsonl")
+                         mk_import "$PACK" "$r" --session-id live >/dev/null; assert_eq "$n" "$(wc -l < "$d/s1.jsonl")"; }
+test_import_diverged_set_aside() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live; d="$(mk_projects_dir)/$(mk_slug "$r")"
+                         echo '{"different":1}' > "$d/s1.jsonl"; out=$(mk_import "$PACK" "$r" --session-id live)
+                         assert_contains "$out" "chats_conflict=1"; assert_eq '{"different":1}' "$(cat "$d/s1.jsonl")"
+                         assert_eq 1 "$(find "$(dirname "$PACK")" -path '*-conflicts/*' -name s1.jsonl | wc -l | tr -d ' ')"; }
+test_import_missing_child_is_pending() { src; fx_new; r=$(fx_project ws); fx_chat "$r" live
+                         out=$(mk_import "$PACK" "$r" --session-id live); assert_contains "$out" "pending_groups=repo"; assert_contains "$out" "chats_added=1"; }
+test_import_group_map() { src; fx_new; r=$(fx_project ws renamed); fx_chat "$r" live
+                         mk_import "$PACK" "$r" --session-id live --group-map repo=renamed >/dev/null
+                         assert_file "$(mk_projects_dir)/$(mk_slug "$r")-renamed/s2.jsonl"; }
+test_import_no_session_uses_existing_folder() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live
+                         assert_contains "$(mk_import "$PACK" "$r")" "chats_added=2"; }
+test_import_no_session_no_folder_exits_4() { src; fx_new; r=$(fx_project ws repo); assert_exit 4 mk_import "$PACK" "$r"; }
+test_import_other_project_exits_3() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live; mk_project_id "$r" >/dev/null
+                         assert_exit 3 mk_import "$PACK" "$r" --session-id live; }
+test_import_claude_md_differs() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live; echo local > "$r/CLAUDE.md"
+                         out=$(mk_import "$PACK" "$r" --session-id live); assert_contains "$out" "claude_md=incoming"
+                         assert_eq local "$(cat "$r/CLAUDE.md")"; assert_file "$r/CLAUDE.md.incoming"; }
+test_import_cleanup_risk_default_30() { src_with_old_chat; fx_new; r=$(fx_project ws repo); fx_chat "$r" live
+                         out=$(mk_import "$PACK" "$r" --session-id live); assert_contains "$out" "cleanup_period=30"; assert_contains "$out" "cleanup_risk=1"; }
+test_import_cleanup_reads_setting() { src_with_old_chat; fx_new; r=$(fx_project ws repo); fx_chat "$r" live
+                         echo '{ "cleanupPeriodDays": 99999 }' > "$CLAUDE_CONFIG_DIR/settings.json"
+                         out=$(mk_import "$PACK" "$r" --session-id live); assert_contains "$out" "cleanup_period=99999"; assert_contains "$out" "cleanup_risk=0"; }
+test_import_keeps_file_times() { src_with_old_chat; fx_new; r=$(fx_project ws repo); fx_chat "$r" live; mk_import "$PACK" "$r" --session-id live >/dev/null
+                         g="$(mk_projects_dir)/$(mk_slug "$r")/s1.jsonl"; [ ! "$g" -nt "$SRC_S1_COPY" ] && [ ! "$SRC_S1_COPY" -nt "$g" ] || fail "file time changed"; }
+test_import_records_folders() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live; mk_import "$PACK" "$r" --session-id live >/dev/null
+                         assert_contains "$(mk_record_list "$r" chats)" "repo	$(mk_slug "$r")-repo"; }
+test_import_then_export_keeps_imported_chats() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live; mk_import "$PACK" "$r" --session-id live >/dev/null
+                         assert_contains "$(mk_export "$r" 2>/dev/null)" "chats_total=3"; }
+test_import_spaces()   { src; fx_new; r=$(fx_project "My Games/ws" repo); fx_chat "$r" live; mkdir "$HOME/dl dir"; cp "$PACK" "$HOME/dl dir/p.tar.gz"
+                         assert_contains "$(mk_import "$HOME/dl dir/p.tar.gz" "$r" --session-id live)" "chats_added=2"; }
+test_import_empty_pack() { src_empty; fx_new; r=$(fx_project ws); fx_chat "$r" live
+                         out=$(mk_import "$PACK" "$r" --session-id live)
+                         assert_contains "$out" "chats_added=0"; assert_contains "$out" "claude_md=absent"; assert_contains "$out" "memory_added=0"; }

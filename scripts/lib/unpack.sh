@@ -1,0 +1,222 @@
+# Import: unpacks a pack made by mk_export into a project, on this device.
+# Chat files are copied byte for byte (file times kept) and never edited.
+# A local chat is never overwritten without a copy in the backups folder.
+
+# Stub: the real mk_memory_merge (memory.sh) wins when it is already defined.
+if ! declare -F mk_memory_merge >/dev/null; then
+  mk_memory_merge() { return 0; }
+fi
+
+# _mk_u_backup_dir: makes (once) and prints this run's backups folder.
+_mk_u_backup_dir() {
+  mkdir -p -- "$MK_U_BACKUP" || return 1
+  printf '%s\n' "$MK_U_BACKUP"
+}
+
+# _mk_u_put <from> <to>: copies with file time to a temp name, then moves into place.
+_mk_u_put() {
+  local tmp="$2.memkit-tmp"
+  _mk_cp -p "$1" "$tmp" || { rm -f -- "$tmp"; return 1; }
+  mv -f -- "$tmp" "$2" || { rm -f -- "$tmp"; echo "memkit: could not write $2; $MK_CP_STOPPED" >&2; return 1; }
+}
+
+# _mk_u_prefix_of <small> <big>: succeeds when <small> is the first bytes of <big>.
+_mk_u_prefix_of() {
+  head -c "$(wc -c < "$1" | tr -d ' ')" "$2" | cmp -s -- - "$1"
+}
+
+# _mk_u_cleanup_period: days from settings.json, default 30.
+_mk_u_cleanup_period() {
+  local s="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" n=""
+  [ -f "$s" ] && n=$(grep -o '"cleanupPeriodDays"[[:space:]]*:[[:space:]]*[0-9][0-9]*' "$s" | head -n 1 | grep -o '[0-9]*$')
+  printf '%s\n' "${n:-30}"
+}
+
+# _mk_u_chat <incoming file> <incoming side dir> <dest folder> <conflict dir>
+_mk_u_chat() {
+  local in="$1" inside="$2" destdir="$3" cdir="$4" id dest bk bf
+  id="${in##*/}"
+  id="${id%.jsonl}"
+  dest="$destdir/$id.jsonl"
+  if [ ! -e "$dest" ]; then
+    _mk_u_put "$in" "$dest" || return 1
+    MK_U_ADDED=$((MK_U_ADDED + 1))
+    if [ -n "$(find "$dest" -prune -mtime +"$MK_U_PERIOD")" ]; then MK_U_RISK=$((MK_U_RISK + 1)); fi
+  elif cmp -s -- "$in" "$dest"; then
+    MK_U_SKIPPED=$((MK_U_SKIPPED + 1))
+  elif [ "$(wc -c < "$in")" -gt "$(wc -c < "$dest")" ] && _mk_u_prefix_of "$dest" "$in"; then
+    bk=$(_mk_u_backup_dir) || { echo "memkit: could not make the backups folder; $MK_CP_STOPPED" >&2; return 1; }
+    mkdir -p -- "$bk/${destdir##*/}" || return 1
+    bf="$bk/${destdir##*/}/$id.jsonl"
+    [ ! -e "$bf" ] || bf="$bf.$$"
+    _mk_cp -p "$dest" "$bf" || return 1
+    _mk_u_put "$in" "$dest" || return 1
+    MK_U_REPLACED=$((MK_U_REPLACED + 1))
+  elif [ "$(wc -c < "$dest")" -gt "$(wc -c < "$in")" ] && _mk_u_prefix_of "$in" "$dest"; then
+    MK_U_SKIPPED=$((MK_U_SKIPPED + 1))
+  else
+    mkdir -p -- "$cdir" || return 1
+    _mk_cp -p "$in" "$cdir/$id.jsonl" || return 1
+    [ -d "$inside" ] && { _mk_merge_side "$inside" "$cdir/$id" || return 1; }
+    MK_U_CONFLICT=$((MK_U_CONFLICT + 1))
+    return 0
+  fi
+  [ -d "$inside" ] && { _mk_merge_side "$inside" "$destdir/$id" || return 1; }
+  return 0
+}
+
+# _mk_u_map <maps> <group>: prints the target of a --group-map entry, if any.
+_mk_u_map() {
+  local line
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    if [ "${line%%=*}" = "$2" ]; then printf '%s\n' "${line#*=}"; return 0; fi
+  done <<EOF2
+$1
+EOF2
+  return 1
+}
+
+# _mk_u_root_folder <root> <session-id>: hidden folder name of the root group, or exit-4 message.
+_mk_u_root_folder() {
+  local root="$1" sid="$2" f
+  if [ -n "$sid" ]; then
+    f=$(mk_find_session_dir "$sid")
+  elif [ -d "$(mk_projects_dir)/$(mk_slug "$root")" ]; then
+    f=$(mk_slug "$root")
+  fi
+  if [ -z "$f" ]; then
+    echo "Cannot find this project's chat folder. Start Claude once in $root, exit, and run the import again." >&2
+    return 4
+  fi
+  printf '%s\n' "$f"
+}
+
+# _mk_u_claude_md <unpacked> <root>: prints copied|same|incoming|absent.
+_mk_u_claude_md() {
+  local in="$1/memkit-pack/CLAUDE.md" out="$2/CLAUDE.md"
+  if [ ! -f "$in" ]; then echo absent
+  elif [ ! -e "$out" ]; then _mk_u_put "$in" "$out" || return 1; echo copied
+  elif cmp -s -- "$in" "$out"; then echo same
+  else _mk_u_put "$in" "$out.incoming" || return 1; echo incoming
+  fi
+}
+
+# _mk_u_groups <unpacked> <root> <root-folder> <pack> <maps>: imports every chat group.
+_mk_u_groups() {
+  local un="$1" root="$2" rootf="$3" pack="$4" maps="$5" proj g n gdir target dest f cdir base
+  proj=$(mk_projects_dir)
+  base="${pack%.tar.gz}-conflicts"
+  MK_U_PENDING=""
+  for gdir in "$un"/memkit-pack/chats/*/; do
+    [ -f "${gdir}group.txt" ] || continue
+    g=$(head -n 1 "${gdir}group.txt")
+    n="${gdir%/}"
+    n="${n##*/}"
+    if target=$(_mk_u_map "$maps" "$g"); then
+      [ "$target" = skip ] && continue
+    elif [ "$g" = "." ] || [ -d "$root/$g" ]; then
+      target="$g"
+    else
+      MK_U_PENDING="${MK_U_PENDING:+$MK_U_PENDING,}$g"
+      continue
+    fi
+    if [ "$target" = "." ]; then dest="$rootf"; else dest="$rootf-$(mk_slug "$target")"; fi
+    mkdir -p -- "$proj/$dest" || return 1
+    cdir="$base/$n"
+    for f in "${gdir}"*.jsonl; do
+      [ -f "$f" ] || continue
+      _mk_u_chat "$f" "${f%.jsonl}" "$proj/$dest" "$cdir" || return 1
+    done
+    mk_record_add "$root" chats "$target" "$dest"
+  done
+  return 0
+}
+
+# _mk_u_key <text> <key>: value of a key=value line, or empty.
+_mk_u_key() {
+  printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1
+}
+
+# _mk_import_run <pack> <root> <un> <session-id> <maps> <other-ok>
+_mk_import_run() {
+  local pack="$1" root="$2" un="$3" sid="$4" maps="$5" other_ok="$6"
+  local manifest="$un/memkit-pack/manifest.txt" pid local_id="" rootf rc claude memout k
+  local mem_added mem_same mem_in mem_amb
+  MK_U_ADDED=0 MK_U_SKIPPED=0 MK_U_REPLACED=0 MK_U_CONFLICT=0 MK_U_RISK=0
+  MK_U_BACKUP="$root/.claude/memkit-backups/$(date +%Y%m%d-%H%M%S)"
+  MK_U_PERIOD=$(_mk_u_cleanup_period)
+
+  pid=$(_mk_u_key "$(cat "$manifest")" project_id)
+  if [ -s "$root/.claude/memory/.memkit-id" ] || [ -n "$(mk_record_list "$root" id)" ]; then
+    local_id=$(mk_project_id "$root") || return 1
+    if [ "$local_id" != "$pid" ] && [ "$other_ok" != 1 ]; then
+      echo "memkit: this pack is from a different project. Run the import again with --other-project-ok if you are sure." >&2
+      return 3
+    fi
+  fi
+
+  rootf=$(_mk_u_root_folder "$root" "$sid") || return $?
+  [ -n "$local_id" ] || [ -z "$pid" ] || mk_record_add "$root" id "$pid" || return 1
+
+  _mk_u_groups "$un" "$root" "$rootf" "$pack" "$maps" || return 1
+  claude=$(_mk_u_claude_md "$un" "$root") || return 1
+
+  mem_added=0 mem_same=0 mem_in=0 mem_amb=0
+  if [ -d "$un/memkit-pack/memory" ]; then
+    memout=$(mk_memory_merge "$un/memkit-pack/memory" "$root/.claude/memory" "$MK_U_BACKUP/memory") || return 1
+    for k in memory_added memory_same memory_incoming memory_ambiguous; do
+      v=$(_mk_u_key "$memout" "$k")
+      case "$k" in
+        memory_added) mem_added="${v:-0}" ;; memory_same) mem_same="${v:-0}" ;;
+        memory_incoming) mem_in="${v:-0}" ;; memory_ambiguous) mem_amb="${v:-0}" ;;
+      esac
+    done
+  fi
+
+  printf 'chats_added=%s\nchats_skipped=%s\nchats_replaced=%s\nchats_conflict=%s\n' \
+    "$MK_U_ADDED" "$MK_U_SKIPPED" "$MK_U_REPLACED" "$MK_U_CONFLICT"
+  printf 'memory_added=%s\nmemory_same=%s\nmemory_incoming=%s\nmemory_ambiguous=%s\n' \
+    "$mem_added" "$mem_same" "$mem_in" "$mem_amb"
+  printf 'claude_md=%s\npending_groups=%s\ncleanup_risk=%s\ncleanup_period=%s\n' \
+    "$claude" "$MK_U_PENDING" "$MK_U_RISK" "$MK_U_PERIOD"
+  printf 'pack_claude_version=%s\npack_account=%s\n' \
+    "$(_mk_u_key "$(cat "$manifest")" claude_version)" "$(_mk_u_key "$(cat "$manifest")" account)"
+}
+
+# mk_import <pack> <root> [--session-id <id>] [--group-map <group>=<target>|<group>=skip]... [--other-project-ok]
+mk_import() {
+  local usage="usage: memkit.sh import <pack> <root> [--session-id <id>] [--group-map <group>=<target-group>|<group>=skip]... [--other-project-ok]"
+  local MK_CP_STOPPED="import stopped; chats already copied stay, run it again to carry on"
+  [ $# -ge 2 ] || { echo "$usage" >&2; return 2; }
+  local pack="$1" root="${2%/}" sid="" maps="" other_ok=0 un rc
+  shift 2
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --session-id) [ $# -ge 2 ] || { echo "$usage" >&2; return 2; }; sid="$2"; shift 2 ;;
+      --group-map)
+        [ $# -ge 2 ] || { echo "$usage" >&2; return 2; }
+        case "$2" in *=?*) ;; *) echo "$usage" >&2; return 2 ;; esac
+        maps="$maps$2
+"
+        shift 2 ;;
+      --other-project-ok) other_ok=1; shift ;;
+      *) echo "$usage" >&2; return 2 ;;
+    esac
+  done
+  [ -n "$root" ] || root="/"
+  root=$(mk_abs_path "$root")
+  [ -d "$root" ] || { echo "memkit: not a folder: $root" >&2; return 2; }
+  [ -f "$pack" ] || { echo "memkit: pack not found: $pack" >&2; return 2; }
+  case "$pack" in /*|[A-Za-z]:*) ;; *) pack="$(cd -- "$(dirname -- "$pack")" && pwd)/${pack##*/}" ;; esac
+  un=$(mktemp -d "${TMPDIR:-/tmp}/memkit-unpack.XXXXXX") || return 1
+  if ! tar -xzf "$pack" -C "$un" 2>/dev/null || [ ! -f "$un/memkit-pack/manifest.txt" ]; then
+    rm -rf "$un"
+    echo "memkit: this is not a memkit pack, or it cannot be read: $pack" >&2
+    return 2
+  fi
+  _mk_import_run "$pack" "$root" "$un" "$sid" "$maps" "$other_ok"
+  rc=$?
+  rm -rf "$un"
+  return $rc
+}
