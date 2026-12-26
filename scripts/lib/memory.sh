@@ -276,6 +276,29 @@ _mk_mem_link_target() {
   printf '%s\n' "$1" | sed -n 's/^[^]]*\]\(([^)]*)\).*$/\1/p' | sed 's/^(//; s/)$//'
 }
 
+# _mk_mem_stray_target <MEMORY.md line>: for a list line whose first link is a plain path to a .md file inside
+# the memory folder (no scheme, not starting with # or /, no .. part) and not an area link (<area>/INDEX.md),
+# prints that path with any #anchor cut off. Prints nothing for any other line.
+_mk_mem_stray_target() {
+  local l="${1#"${1%%[![:space:]]*}"}" t
+  case "$l" in [-*+][[:space:]]*) ;; *) return 0 ;; esac
+  t=$(_mk_mem_link_target "$1")
+  case "$t" in ""|\#*|/*|*:*) return 0 ;; esac
+  case "/$t/" in */../*) return 0 ;; esac
+  t="${t%%#*}"
+  case "$t" in */INDEX.md) return 0 ;; *.md) printf '%s\n' "$t" ;; esac
+}
+
+# _mk_mem_index_lines <INDEX.md>: the lines that list memories. If the file has a "## Memories" heading,
+# only the list lines under it (up to the next # or ## heading); otherwise every line.
+_mk_mem_index_lines() {
+  if grep -q "^## Memories[[:space:]]*$" "$1"; then
+    awk '/^## Memories[ \t\r]*$/ { s = 1; next } /^##? / { s = 0 } s && /^[ \t]*[-*+][ \t]/' "$1"
+  else
+    cat -- "$1"
+  fi
+}
+
 # mk_check_drift <memory-dir>: rows for anything out of line with the filing rules; empty means none.
 mk_check_drift() {
   [ $# -eq 1 ] || { echo "usage: memkit.sh check-drift <memory-dir>" >&2; return 2; }
@@ -283,9 +306,8 @@ mk_check_drift() {
   [ -d "$mem" ] || { echo "memkit: not a folder: $mem" >&2; return 2; }
   if [ -f "$mem/MEMORY.md" ]; then
     while IFS= read -r line; do
-      t=$(_mk_mem_link_target "$line")
-      [ -n "$t" ] || continue
-      case "$t" in */INDEX.md) ;; *) printf 'stray-top-line\t%s\n' "$line" ;; esac
+      t=$(_mk_mem_stray_target "$line")
+      [ -n "$t" ] && printf 'stray-top-line\t%s\t%s\n' "$t" "$line"
     done < "$mem/MEMORY.md"
   fi
   while IFS= read -r rel; do
@@ -293,7 +315,7 @@ mk_check_drift() {
     name="${rel##*/}"
     case "$rel" in */*) dir="${rel%/*}/" ;; *) dir="" ;; esac
     idx="$mem/${dir}INDEX.md"
-    if [ ! -f "$idx" ] || ! grep -Fq -- "]($name)" "$idx"; then
+    if [ ! -f "$idx" ] || ! _mk_mem_index_lines "$idx" | grep -Fq -- "]($name)"; then
       printf 'no-index-line\t%s\n' "$rel"
     fi
     case "$rel" in unsorted/*) printf 'unsorted\t%s\n' "$rel" ;; esac
@@ -309,7 +331,9 @@ EOF2
       [ -n "$t" ] || continue
       case "$t" in *://*|\#*) continue ;; esac
       [ -e "${f%/*}/$t" ] || printf 'dead-index-line\t%s\t%s\n' "$rel" "$t"
-    done < "$f"
+    done <<EOF3
+$(_mk_mem_index_lines "$f")
+EOF3
   done <<EOF2
 $(find -H "$mem" -type f -name INDEX.md | sort)
 EOF2

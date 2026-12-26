@@ -99,7 +99,7 @@ test_drift_finds_all() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; mk_in
                          _mf "$m/promo/orphan.md" body; echo "- [gone](gone.md)" >> "$m/promo/INDEX.md"
                          fx_memory "$r" unsorted u; _mf "$m/promo/a.incoming.md" inc
                          out=$(mk_check_drift "$m")
-                         assert_contains "$out" "stray-top-line	- [x](promo/a.md) — x"; assert_contains "$out" "no-index-line	promo/orphan.md"
+                         assert_contains "$out" "stray-top-line	promo/a.md	- [x](promo/a.md) — x"; assert_contains "$out" "no-index-line	promo/orphan.md"
                          assert_contains "$out" "dead-index-line	promo/INDEX.md	gone.md"; assert_contains "$out" "unsorted	unsorted/u.md"
                          assert_contains "$out" "incoming	promo/a.incoming.md"
                          assert_eq 5 "$(printf '%s\n' "$out" | wc -l | tr -d ' ')"; }
@@ -273,3 +273,30 @@ test_review_marked_name_with_spaces() { _rv_setup; _mf "$m/x/my note.md" $'---\n
                          mk_mark_reviewed "$r" "my note.md" today=2026-12-01; assert_eq "x/a.md;x/b.md;x/my note.md;" "$(_rv_order)"; }
 test_review_mark_follows_a_move() { _rv_setup; mk_mark_reviewed "$r" a.md today=2026-12-01; mk_memory_move "$m" x/a.md y >/dev/null
                          assert_eq "x/b.md;y/a.md;" "$(_rv_order)"; }
+
+# check-drift: in an INDEX.md with a "## Memories" heading only list lines under it are memory lines;
+# MEMORY.md lines count as stray only when they link to a plain .md path inside the memory folder.
+_dr_setup() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; mk_init_memory "$r"; mk_add_area "$m" promo "promo work"
+              _mf "$m/promo/a.md" $'---\nname: a\n---\nbody'; echo "- [a](a.md) — a" >> "$m/promo/INDEX.md"; }
+_dr_always() { awk -v rule="$2" '{ print } /^## Always for this area/ { print ""; print rule }' "$1" > "$1.t" && mv "$1.t" "$1"; }
+test_drift_dead_link_in_always_section_ignored() { _dr_setup; _dr_always "$m/promo/INDEX.md" "- Follow [the guide](docs/guide.md)"
+                         assert_eq "" "$(mk_check_drift "$m")"; }
+test_drift_dead_link_in_memories_section_reported() { _dr_setup; echo "- [gone](gone.md) — gone" >> "$m/promo/INDEX.md"
+                         echo "## Later" >> "$m/promo/INDEX.md"; echo "- [x](later.md)" >> "$m/promo/INDEX.md"
+                         assert_eq "dead-index-line	promo/INDEX.md	gone.md" "$(mk_check_drift "$m")"; }
+test_drift_index_without_headings_as_before() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; fx_memory "$r" promo a
+                         echo "Follow [the guide](docs/guide.md)" >> "$m/promo/INDEX.md"; _mf "$m/promo/b.md" body; echo "note on [b](b.md)" >> "$m/promo/INDEX.md"
+                         assert_eq "dead-index-line	promo/INDEX.md	docs/guide.md" "$(mk_check_drift "$m")"; }
+test_drift_memory_linked_only_from_always_has_no_line() { _dr_setup; _mf "$m/promo/b.md" body; _dr_always "$m/promo/INDEX.md" "- Read [b](b.md) first"
+                         assert_eq "no-index-line	promo/b.md" "$(mk_check_drift "$m")"; }
+test_drift_stray_only_plain_memory_paths() { _dr_setup
+                         for l in "- [x](../../docs/guide.md)" "- [x](#part)" "- [x](https://example.com/a.md)" "- [x](/abs/a.md)" "- [x](mailto:me@example.com)" \
+                                  "- [x](promo/../a.md)" "- [x](notes.txt)" "Some text with [a link](a.md)"; do
+                           printf '%s\n' "$l" >> "$m/MEMORY.md"; done
+                         assert_eq "" "$(mk_check_drift "$m")"
+                         printf '%s\n' "- [x](recon.md) — r" "- [y](promo/recon.md) — p" "- [z](promo/recon.md#part) — z" >> "$m/MEMORY.md"
+                         assert_eq "stray-top-line	recon.md	- [x](recon.md) — r
+stray-top-line	promo/recon.md	- [y](promo/recon.md) — p
+stray-top-line	promo/recon.md	- [z](promo/recon.md#part) — z" "$(mk_check_drift "$m")"; }
+test_drift_area_lines_not_stray() { _dr_setup; mk_add_area "$m" "big area" "spaces"; assert_contains "$(cat "$m/MEMORY.md")" "(promo/INDEX.md)"
+                         assert_eq "" "$(mk_check_drift "$m")"; }
