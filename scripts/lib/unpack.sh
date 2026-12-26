@@ -57,11 +57,11 @@ _mk_u_chat() {
   else
     mkdir -p -- "$cdir" || return 1
     _mk_cp -p "$in" "$cdir/$id.jsonl" || return 1
-    [ -d "$inside" ] && { _mk_merge_side "$inside" "$cdir/$id" || return 1; }
+    [ -d "$inside" ] && { _mk_merge_side "$inside" "$cdir/$id" _mk_u_put || return 1; }
     MK_U_CONFLICT=$((MK_U_CONFLICT + 1))
     return 0
   fi
-  [ -d "$inside" ] && { _mk_merge_side "$inside" "$destdir/$id" || return 1; }
+  [ -d "$inside" ] && { _mk_merge_side "$inside" "$destdir/$id" _mk_u_put || return 1; }
   return 0
 }
 
@@ -213,6 +213,11 @@ mk_import() {
   if ! tar -xzf "$pack" -C "$un" 2>/dev/null || [ ! -f "$un/memkit-pack/manifest.txt" ]; then
     rm -rf "$un"
     echo "memkit: this is not a memkit pack, or it cannot be read: $pack" >&2
+    return 2
+  fi
+  if [ -n "$(find "$un" -type l)" ]; then
+    rm -rf "$un"
+    echo "memkit: this pack holds a symbolic link, so it was not imported: $pack" >&2
     return 2
   fi
   _mk_import_run "$pack" "$root" "$un" "$sid" "$maps" "$other_ok"

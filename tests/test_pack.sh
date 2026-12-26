@@ -54,3 +54,9 @@ test_export_duplicate_session_merges_sides() { fx_new; r=$(fx_project ws); fx_ch
                          p=$(echo "$out" | sed -n 's/^pack=//p'); l=$(list "$p")
                          assert_contains "$l" "s1/subagents/a.jsonl"; assert_contains "$l" "s1/tool/b.txt"
                          assert_eq "6" "$(tar -xzOf "$p" memkit-pack/chats/1/s1.jsonl | wc -l | tr -d ' ')"; }
+test_export_skips_memory_symlinks() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; fx_memory "$r" promo recon; echo x > "$FX/outside"
+                         ln -s "$FX/outside" "$r/.claude/memory/promo/link.md"
+                         out=$(mk_export "$r" 2>"$FX/err"); rc=$?; assert_eq 0 "$rc"; assert_contains "$(cat "$FX/err")" "link.md"
+                         p=$(echo "$out" | sed -n 's/^pack=//p'); case "$(tar -tzf "$p")" in *link.md*) fail "symlink packed" ;; esac
+                         fx_new; r2=$(fx_project ws2); fx_chat "$r2" live
+                         assert_exit 0 mk_import "$p" "$r2" --session-id live --other-project-ok; }

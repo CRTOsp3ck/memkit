@@ -6,15 +6,16 @@ _mk_cp() {
   cp "$1" -- "$2" "$3" || { echo "memkit: could not copy $2; ${MK_CP_STOPPED:-export stopped, no pack written}" >&2; return 1; }
 }
 
-# _mk_merge_side <from-dir> <to-dir>: copies every file; a file already in <to-dir> stays.
+# _mk_merge_side <from-dir> <to-dir> [put-function]: copies every file; a file already in <to-dir> stays.
+# put-function <from> <to> replaces the plain copy (import passes one that writes via a temp name).
 _mk_merge_side() {
-  local from="$1" to="$2" f rel
+  local from="$1" to="$2" put="${3:-}" f rel
   mkdir -p -- "$to" || return 1
   while IFS= read -r f; do
     rel="${f#"$from"/}"
     [ -e "$to/$rel" ] && continue
     mkdir -p -- "$(dirname "$to/$rel")" || return 1
-    _mk_cp -p "$f" "$to/$rel" || return 1
+    if [ -n "$put" ]; then "$put" "$f" "$to/$rel" || return 1; else _mk_cp -p "$f" "$to/$rel" || return 1; fi
   done <<EOF2
 $(find "$from" -type f)
 EOF2
@@ -73,6 +74,13 @@ _mk_export_run() {
   if [ -d "$root/.claude/memory" ]; then
     mkdir -p "$stage/memkit-pack/memory"
     _mk_cp -pR "$root/.claude/memory/." "$stage/memkit-pack/memory/" || return 1
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      echo "memkit: skipped a symbolic link in the memory folder: ${f#"$stage/memkit-pack/memory/"}" >&2
+      rm -f -- "$f"
+    done <<EOF3
+$(find "$stage/memkit-pack/memory" -type l)
+EOF3
     mem_files=$(find "$root/.claude/memory" -type f | wc -l | tr -d ' ')
   fi
   if [ -f "$root/CLAUDE.md" ]; then _mk_cp -p "$root/CLAUDE.md" "$stage/memkit-pack/CLAUDE.md" || return 1; fi

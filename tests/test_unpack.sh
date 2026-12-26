@@ -64,3 +64,17 @@ test_import_spaces()   { src; fx_new; r=$(fx_project "My Games/ws" repo); fx_cha
 test_import_empty_pack() { src_empty; fx_new; r=$(fx_project ws); fx_chat "$r" live
                          out=$(mk_import "$PACK" "$r" --session-id live)
                          assert_contains "$out" "chats_added=0"; assert_contains "$out" "claude_md=absent"; assert_contains "$out" "memory_added=0"; }
+test_import_refuses_symlinks() { fx_new; r=$(fx_project ws); fx_chat "$r" live; echo SECRET-TEXT > "$FX/secret.txt"
+                         mkdir -p "$FX/pk/memkit-pack/chats/1"; printf 'format=1\nproject_id=x\n' > "$FX/pk/memkit-pack/manifest.txt"
+                         printf '.\n' > "$FX/pk/memkit-pack/chats/1/group.txt"
+                         ln -s "$FX/secret.txt" "$FX/pk/memkit-pack/chats/1/evil.jsonl"; ln -s "$FX/secret.txt" "$FX/pk/memkit-pack/CLAUDE.md"
+                         tar -czf "$FX/evil.tar.gz" -C "$FX/pk" memkit-pack
+                         assert_exit 2 mk_import "$FX/evil.tar.gz" "$r" --session-id live
+                         assert_eq "" "$(grep -rl SECRET-TEXT "$r" "$CLAUDE_CONFIG_DIR" 2>/dev/null)"
+                         assert_no_file "$(mk_projects_dir)/$(mk_slug "$r")/evil.jsonl"; }
+test_import_side_files_complete_after_failed_copy() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live
+                         d="$(mk_projects_dir)/$(mk_slug "$r")"; mkdir -p "$d/s1/subagents"; echo partial > "$d/s1/subagents/a.jsonl.memkit-tmp"
+                         mk_import "$PACK" "$r" --session-id live >/dev/null
+                         mkdir -p "$FX/x"; tar -xzf "$PACK" -C "$FX/x"
+                         cmp -s "$(find "$FX/x" -path '*s1/subagents/a.jsonl')" "$d/s1/subagents/a.jsonl" || fail "side file not the pack's bytes"
+                         assert_no_file "$d/s1/subagents/a.jsonl.memkit-tmp"; }
