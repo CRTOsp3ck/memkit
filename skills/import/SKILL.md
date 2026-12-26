@@ -70,7 +70,7 @@ Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" import "<pack>" "<root>" --sessio
 
   > **STOP.** Only on the user's yes, run the same command again with `--other-project-ok` added, and keep that option on every later run. On no, end the run; nothing was imported.
 
-- **Exit 4:** tell the user: Claude Code keeps each project's chats in a hidden folder named after the folder it was started in, and the import could not find the one for this session, so it does not know where the chats belong. Ask them to start Claude Code in the project root folder (`<root>`) and run `/memkit:import <pack>` again. Do not guess a folder. End the run.
+- **Exit 4:** tell the user: Claude Code keeps each project's chats in a hidden folder named after the folder it was started in, and the import either could not find the one for this session or found that this session was not started in `<root>`, so it does not know where the chats belong. Ask them to start Claude Code in the project root folder (`<root>`) and run `/memkit:import <pack>` again. Do not guess a folder. End the run.
 - **Exit 2:** show the message (no such pack, not a memkit pack, or the pack holds a symbolic link and was refused). Nothing was imported. End the run.
 - **Any other exit:** show the message. Chats already copied stay; running the command again carries on. End the run.
 

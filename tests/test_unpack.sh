@@ -75,17 +75,27 @@ test_import_local_version_empty_without_session() { src; fx_new; r=$(fx_project 
                          assert_eq "local_claude_version=" "$(printf '%s\n' "$out" | grep '^local_claude_version=')"
                          assert_eq "local_account=" "$(printf '%s\n' "$out" | grep '^local_account=')"; }
 test_import_local_version_empty_when_absent() { src; fx_new; r=$(fx_project ws repo); d="$(mk_projects_dir)/$(mk_slug "$r")"
-                         mkdir -p "$d"; echo '{"type":"user","sessionId":"live"}' > "$d/live.jsonl"
+                         mkdir -p "$d"; printf '{"type":"user","cwd":"%s","sessionId":"live"}\n' "$r" > "$d/live.jsonl"
                          out=$(mk_import "$PACK" "$r" --session-id live)
                          assert_eq "local_claude_version=" "$(printf '%s\n' "$out" | grep '^local_claude_version=')"
                          assert_eq "local_account=" "$(printf '%s\n' "$out" | grep '^local_account=')"; }
 test_import_other_project_prints_source_root() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live; mk_project_id "$r" >/dev/null
                          out=$(mk_import "$PACK" "$r" --session-id live 2>/dev/null); assert_contains "$out" "source_root=/"
                          assert_contains "$out" "/ws"; }
-test_import_pack_with_outside_chat() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; fx_chat "$HOME" h1 3 "$r"; fx_side "$HOME" h1; fx_chat "$HOME" h2
+test_import_pack_with_outside_chat() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; fx_chat_moved "$HOME" h1 "$r"; fx_side "$HOME" h1; fx_chat "$HOME" h2
                          k=$(mktemp -d "$MK_RUN_TMP/keep.XXXXXX"); p=$(mk_export "$r" --include-outside --out "$k" 2>/dev/null | sed -n 's/^pack=//p')
                          fx_new; r=$(fx_project place/ws); fx_chat "$r" live; d="$(mk_projects_dir)/$(mk_slug "$r")"
                          out=$(mk_import "$p" "$r" --session-id live); assert_contains "$out" "chats_added=2"
                          assert_file "$d/h1.jsonl"; assert_file "$d/h1/subagents/a.jsonl"; assert_no_file "$d/h2.jsonl"
                          assert_eq "" "$(find "$(mk_projects_dir)" -name h2.jsonl)"
                          assert_contains "$(mk_discover_chats "$r")" ".	$(mk_slug "$r")	all"; }
+test_import_writes_imported_line_and_returns() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live; mk_import "$PACK" "$r" --session-id live >/dev/null
+                         assert_contains "$(mk_record_list "$r" chats)" ".	$(mk_slug "$r")	imported"
+                         assert_contains "$(mk_record_list "$r" chats)" "repo	$(mk_slug "$r")-repo	imported"
+                         out=$(mk_export "$r" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p'); l=$(tar -tzf "$p")
+                         assert_contains "$l" "/s1.jsonl"; assert_contains "$l" "/s2.jsonl"; assert_contains "$out" "foreign_chats=0"; }
+test_import_refuses_session_started_elsewhere() { src; fx_new; r=$(fx_project ws repo); fx_chat "$HOME" home1
+                         mk_import "$PACK" "$r" --session-id home1 >/dev/null 2>"$FX/err"; rc=$?
+                         assert_eq 4 "$rc"
+                         assert_contains "$(cat "$FX/err")" "This session was not started in $r. Start Claude Code in $r and run the import again."
+                         assert_no_file "$r/.claude"; assert_eq "" "$(find "$(mk_projects_dir)" -name 's1.jsonl' -o -name 's2.jsonl')"; }

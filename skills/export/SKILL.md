@@ -90,7 +90,7 @@ Tell the user, briefly:
 - the folder packed (`<root>`) and where the pack is (`pack`);
 - the chats per group (`.` is the project root; other groups are child repos), `chats_total`, and `memory_files`; if `--since` was used, that only chats changed since that date are in it;
 - `outside_chats`: how many chats were started outside this project folder but worked in it, and whether they were included (`outside_included`), even when the count is `0`;
-- only if `foreign_chats` is above `0`: that many chats in this project's chat folders were left out, because they were started in a different folder whose name looks the same once Claude Code turns it into a hidden folder name (such as `ws-b` next to `ws/b`). Chats from it that also worked in this project are in the `outside_chats` count;
+- only if `foreign_chats` is above `0`: that many more chats in this project's chat folders were left out and are not in the pack. They were started in a different folder whose name looks the same once Claude Code turns it into a hidden folder name (such as `ws-b` next to `ws/b`, or the same name in other letter case), or they carry no folder at all in a chat folder shared with such a look-alike, so nobody can tell whose they are. They are not part of `outside_chats`; the two counts never overlap;
 - anything left out (step 5);
 - to carry it to the other device themselves and run `/memkit:import <pack>` in a Claude session started in the project root there;
 - this warning, word for word: "This pack holds your Claude account id, your organisation id, and everything pasted into these chats. Keep it on your own devices. Do not share it."

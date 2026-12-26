@@ -1,7 +1,7 @@
 # Per-device record: <root>/.claude/memkit.local, tab-separated lines.
 #   id<TAB><project-id>
-#   chats<TAB><group><TAB><hidden-folder><TAB><all|part>   (discovery writes the mode; import writes the line
-#     without one, and such a line is read as "all" unless the folder's stamps make it "part": see discover.sh)
+#   chats<TAB><group><TAB><hidden-folder><TAB>imported   (written by import for each folder it put chats in;
+#     only lines with mode "imported" are read; any other chats line is ignored: see discover.sh)
 #   sorted<TAB><hidden-folder><TAB><memory-file-name>   (a line without the file name is ignored)
 #   reviewed<TAB><memory-file-name><TAB><YYYY-MM-DD>     (one line per file name; the latest date counts)
 

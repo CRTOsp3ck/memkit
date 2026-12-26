@@ -68,7 +68,7 @@ Do this before anything is created or changed. It is safe to run again, and work
 ## 4. The map (only if step 3.2 ran `init-memory`)
 
 1. Scan the project with the Glob tool: the folders at the top two levels, and a rough count of files per file extension. Skip `.git`, `node_modules` and `.claude`.
-2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" hidden-memory "<root>"`. Each row is `todo` or `done`, a tab, a hidden folder name, a tab, a count (for `todo`, the memories not yet sorted in). For each row, read that folder's old memories: its `MEMORY.md` index, and the `name` and `description` in each file's frontmatter.
+2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" hidden-memory "<root>"`. Each row is `todo`, `done` or `shared`, a tab, a hidden folder name, a tab, a count (for `todo`, the memories not yet sorted in). For a `shared` row, tell the user in one sentence: the old memories in that folder may belong to another folder with a look-alike name, so memkit leaves them alone, and they can copy any they want by hand. Never read or use a `shared` folder's memories. For each `todo` or `done` row, read that folder's old memories: its `MEMORY.md` index, and the `name` and `description` in each file's frontmatter.
 3. Read `${CLAUDE_PLUGIN_ROOT}/templates/map.md`. Draft the project's `map.md` from it: keep every section, keep the `working-rules` row, and add one row per proposed area. Base areas on the scan and on the old memories, so every old memory has an area. Area names are lower case with hyphens, never `unsorted` or `archive`.
 4. Show the user the whole draft.
 
@@ -80,7 +80,7 @@ Do this before anything is created or changed. It is safe to run again, and work
 
 This step runs on every setup run, whether or not the map is new, and handles only memories not yet sorted in on this device.
 
-1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" hidden-memory "<root>"`. If no row is `todo`, go to step 6.
+1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" hidden-memory "<root>"`. If no row is `todo`, go to step 6. A `shared` row is never sorted in: if you have not yet told the user about it in this run, tell them as step 4.2 says.
 2. For each `todo` row, with `<hidden>` its folder name, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" hidden-memory-todo "<root>" "<hidden>"`. It prints the file names still to handle, one per line. Work only on those files.
 3. Read `<memory>/map.md`. Read each of those files in `<projects>/<hidden>/memory/` and decide:
    - its area, from the map;
@@ -132,7 +132,7 @@ The pointer is the key `"autoMemoryDirectory": "<memory>"` (the absolute path). 
 
 ## 8. Device record
 
-Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" project-id "<root>"`, then `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" discover "<root>"`. They write this device's record, `<root>/.claude/memkit.local`.
+Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" project-id "<root>"`. It writes this device's record, `<root>/.claude/memkit.local`.
 
 ## 9. Level
 

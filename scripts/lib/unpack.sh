@@ -73,10 +73,15 @@ EOF2
 }
 
 # _mk_u_root_folder <root> <session-id>: hidden folder name of the root group, or exit-4 message.
+# With a session id, that session must have been started in the root (its first stamp is the root).
 _mk_u_root_folder() {
   local root="$1" sid="$2" f
   if [ -n "$sid" ]; then
     f=$(mk_find_session_dir "$sid")
+    if [ -n "$f" ] && ! _mk_started_in "$root" "$(mk_projects_dir)/$f/$sid.jsonl"; then
+      echo "This session was not started in $root. Start Claude Code in $root and run the import again." >&2
+      return 4
+    fi
   elif [ -d "$(mk_projects_dir)/$(mk_slug "$root")" ]; then
     f=$(mk_slug "$root")
   fi
@@ -123,7 +128,7 @@ _mk_u_groups() {
       [ -f "$f" ] || continue
       _mk_u_chat "$f" "${f%.jsonl}" "$proj/$dest" "$cdir" || return 1
     done
-    mk_record_add "$root" chats "$target" "$dest"
+    mk_record_add "$root" chats "$target" "$dest" imported
   done
   return 0
 }
@@ -142,6 +147,9 @@ _mk_import_run() {
   MK_U_BACKUP="$root/.claude/memkit-backups/$(date +%Y%m%d-%H%M%S)"
   MK_U_PERIOD=$(_mk_u_cleanup_period)
 
+  # The chat folder comes first: nothing is written when this is not the project's own folder.
+  rootf=$(_mk_u_root_folder "$root" "$sid") || return $?
+
   pid=$(_mk_u_key "$(cat "$manifest")" project_id)
   if [ -s "$root/.claude/memory/.memkit-id" ] || [ -n "$(mk_record_list "$root" id)" ]; then
     local_id=$(mk_project_id "$root") || return 1
@@ -152,7 +160,6 @@ _mk_import_run() {
     fi
   fi
 
-  rootf=$(_mk_u_root_folder "$root" "$sid") || return $?
   [ -n "$local_id" ] || [ -z "$pid" ] || mk_record_add "$root" id "$pid" || return 1
 
   _mk_u_groups "$un" "$root" "$rootf" "$pack" "$maps" || return 1

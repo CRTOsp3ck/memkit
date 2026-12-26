@@ -32,6 +32,13 @@ fx_chat() {
   done
 }
 
+# fx_chat_moved <launch-cwd> <session-id> <later-cwd>: a chat started in <launch-cwd> (its first stamps)
+# that later worked in <later-cwd> (a last record stamped with it).
+fx_chat_moved() {
+  fx_chat "$1" "$2" 2
+  printf '{"type":"user","cwd":"%s","sessionId":"%s"}\n' "$3" "$2" >> "$(mk_projects_dir)/$(mk_slug "$1")/$2.jsonl"
+}
+
 # fx_side <launch-cwd> <session-id>: adds <session-id>/subagents/a.jsonl
 fx_side() {
   local dir="$(mk_projects_dir)/$(mk_slug "$1")/$2/subagents"

@@ -72,7 +72,7 @@ test_export_relative_out_prints_absolute_pack() { fx_new; r=$(fx_project ws); fx
                          assert_eq "$(cd "$HOME/o" && pwd)" "$(dirname "$p")"; assert_file "$p"; }
 
 # Task 11: chats started outside the project ("part" folders) are packed only with --include-outside.
-_outside() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; fx_chat "$HOME" h1 3 "$r"; fx_side "$HOME" h1; fx_chat "$HOME" h2; fx_side "$HOME" h2; }
+_outside() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; fx_chat_moved "$HOME" h1 "$r"; fx_side "$HOME" h1; fx_chat "$HOME" h2; fx_side "$HOME" h2; }
 test_export_leaves_outside_chats_out() { _outside
                          out=$(mk_export "$r" 2>"$FX/err"); p=$(echo "$out" | sed -n 's/^pack=//p'); l=$(list "$p")
                          assert_contains "$out" "chats_total=1"; assert_contains "$out" "outside_chats=1"; assert_contains "$out" "outside_included=no"
@@ -99,7 +99,7 @@ test_export_extra_names_part_folder() { _outside
 
 # Task 11 fix: two start folders that share one hidden folder name (ws/b inside the root, ws-b outside it).
 # 1 started in ws/b; 2 started in ws-b, never in the root; 3 started in ws-b, later worked in ws/b;
-# 4 only another device's path; 5 no stamp.
+# 4 only another device's path; 5 no stamp (left out: the folder holds look-alikes, so nobody can tell whose it is).
 _collide() { fx_new; r=$(fx_project ws b); n=$(mk_slug "$r/b"); d="$(mk_projects_dir)/$n"
              fx_chat "$r/b" c1; fx_chat "$HOME/ws-b" c2; fx_side "$HOME/ws-b" c2
              fx_chat "$HOME/ws-b" c3; printf '{"cwd":"%s","sessionId":"c3"}\n' "$r/b" >> "$d/c3.jsonl"; fx_side "$HOME/ws-b" c3
@@ -108,18 +108,18 @@ _collide() { fx_new; r=$(fx_project ws b); n=$(mk_slug "$r/b"); d="$(mk_projects
 _chats() { tar -tzf "$1" | sed -n 's#^memkit-pack/chats/[0-9]*/\(c[0-9]\)\.jsonl$#\1#p' | sort | tr '\n' ' '; }
 test_export_collision_left_out() { _collide; [ "$(mk_slug "$HOME/ws-b")" = "$n" ] || fail "fixture: names differ"
                          out=$(mk_export "$r" 2>"$FX/err"); p=$(echo "$out" | sed -n 's/^pack=//p')
-                         assert_eq "c1 c4 c5 " "$(_chats "$p")"
+                         assert_eq "c1 c4 " "$(_chats "$p")"
                          assert_contains "$out" "outside_chats=1"; assert_contains "$out" "foreign_chats=2"; assert_contains "$out" "outside_included=no"
                          case "$(tar -tzf "$p")" in *c2/*|*c3/*) fail "side folder of a left-out chat packed" ;; esac
                          assert_contains "$(cat "$FX/err")" "memkit: 2 chats in this project's chat folders were started in another folder with the same folder name and were left out."
                          assert_contains "$(cat "$FX/err")" "memkit: 1 chats that were started outside this project"; }
 test_export_collision_include_outside() { _collide
                          out=$(mk_export "$r" --include-outside 2>"$FX/err"); p=$(echo "$out" | sed -n 's/^pack=//p')
-                         assert_eq "c1 c3 c4 c5 " "$(_chats "$p")"; assert_contains "$(tar -tzf "$p")" "c3/subagents/a.jsonl"
+                         assert_eq "c1 c3 c4 " "$(_chats "$p")"; assert_contains "$(tar -tzf "$p")" "c3/subagents/a.jsonl"
                          case "$(tar -tzf "$p")" in *c2*) fail "chat 2 packed" ;; esac
-                         assert_contains "$out" "outside_chats=1"; assert_contains "$out" "foreign_chats=1"; assert_contains "$out" "outside_included=yes"; }
+                         assert_contains "$out" "outside_chats=1"; assert_contains "$out" "foreign_chats=2"; assert_contains "$out" "outside_included=yes"; }
 test_export_collision_extra_packs_whole() { _collide
-                         out=$(mk_export "$r" --extra "$n" --include-outside 2>"$FX/err"); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         out=$(mk_export "$r" --extra "$n" 2>"$FX/err"); p=$(echo "$out" | sed -n 's/^pack=//p')
                          assert_eq "c1 c2 c3 c4 c5 " "$(_chats "$p")"
                          assert_contains "$out" "foreign_chats=0"; assert_contains "$out" "outside_chats=0"; assert_contains "$out" "group=b	5"
                          case "$(cat "$FX/err")" in *"same folder name"*) fail "foreign line printed" ;; esac; }

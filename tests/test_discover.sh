@@ -11,7 +11,7 @@ test_windows_stamp_matches() { fx_new; mkdir -p "$(mk_projects_dir)/C--Users-a-e
                          assert_eq ".	C--Users-a-esl	all" "$(mk_discover_chats /c/Users/a/esl 2>/dev/null)"; }
 test_imported_chats_found_by_record() { fx_new; r=$(fx_project ws); fx_chat "$r" s1 3 /other/device/ws
                          assert_eq "" "$(mk_discover_chats "$r")"
-                         mk_record_add "$r" chats . "$(mk_slug "$r")"
+                         mk_record_add "$r" chats . "$(mk_slug "$r")" imported
                          assert_eq ".	$(mk_slug "$r")	all" "$(mk_discover_chats "$r")"; }
 _hm() { mkdir -p "$(mk_projects_dir)/$h/memory"; for f in "$@"; do echo x > "$(mk_projects_dir)/$h/memory/$f"; done; }
 test_hidden_memory_todo_done() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; h=$(mk_slug "$r"); _hm a.md
@@ -54,29 +54,70 @@ test_discover_relative_root() { fx_new; r=$(fx_project ws); fx_chat "$r" s1
 # Task 11: a hidden folder is "all" (started inside the root) or "part" (started elsewhere, some chats worked inside).
 test_discover_mode_all_for_started_inside() { fx_new; r=$(fx_project ws repo); fx_chat "$r" s1; fx_chat "$r/repo" s2
                          assert_eq ".	$(mk_slug "$r")	all
-repo	$(mk_slug "$r/repo")	all" "$(mk_discover_chats "$r" | sort)"
-                         assert_eq ".	$(mk_slug "$r")	all
-repo	$(mk_slug "$r/repo")	all" "$(mk_record_list "$r" chats | sort)"; }
+repo	$(mk_slug "$r/repo")	all" "$(mk_discover_chats "$r" | sort)"; }
 test_discover_mode_part_for_started_outside() { fx_new; r=$(fx_project ws); fx_chat "$r" s1
-                         fx_chat "$HOME" h1 3 "$r"; fx_chat "$HOME" h2; fx_chat "$HOME" h3 3 "$HOME/ws2"; fx_chat "$HOME/other" o1
+                         fx_chat_moved "$HOME" h1 "$r"; fx_chat "$HOME" h2; fx_chat "$HOME" h3 3 "$HOME/ws2"; fx_chat "$HOME/other" o1
                          assert_eq ".	$(mk_slug "$r")	all
 .	$(mk_slug "$HOME")	part" "$(mk_discover_chats "$r" | sort -t "$MK_TAB" -k3)"
                          assert_eq ".	$(mk_slug "$HOME")	part" "$(bash "$ROOT/scripts/memkit.sh" discover "$r" | grep part)"; }
 test_discover_prefix_sibling_not_taken() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; fx_chat "$HOME" h1 3 "$HOME/ws2"
                          assert_eq ".	$(mk_slug "$r")	all" "$(mk_discover_chats "$r")"; }
-test_discover_old_record_line_without_mode() { fx_new; r=$(fx_project ws); fx_chat "$HOME" h1 3 "$r"; fx_chat "$HOME" h2
-                         fx_chat "$HOME/moved" m1; fx_chat "$r/sub" s1
-                         mk_record_add "$r" chats . "$(mk_slug "$HOME")"; mk_record_add "$r" chats . "$(mk_slug "$HOME/moved")"
-                         mk_record_add "$r" chats sub "$(mk_slug "$r/sub")"
-                         assert_eq ".	$(mk_slug "$HOME")	part
-.	$(mk_slug "$HOME/moved")	all
-sub	$(mk_slug "$r/sub")	all" "$(mk_discover_chats "$r")"; }
-test_discover_recorded_part_stays_part() { fx_new; r=$(fx_project ws); fx_chat "$HOME/moved" m1
-                         mk_record_add "$r" chats . "$(mk_slug "$HOME/moved")" part
-                         assert_eq ".	$(mk_slug "$HOME/moved")	part" "$(mk_discover_chats "$r")"; }
+# A record line never makes a folder "all" unless import wrote it (mode "imported").
+test_discover_old_record_line_without_mode() { fx_new; r=$(fx_project ws); h=$(mk_slug "$HOME"); fx_chat "$HOME" e1
+                         echo '{"type":"summary","summary":"Employer payroll migration"}' > "$(mk_projects_dir)/$h/sum1.jsonl"; _hm a.md
+                         fx_chat "$r/sub" s1
+                         mk_record_add "$r" chats . "$h"; mk_record_add "$r" chats sub "$(mk_slug "$r/sub")"
+                         assert_eq "sub	$(mk_slug "$r/sub")	all" "$(mk_discover_chats "$r")"
+                         out=$(mk_export "$r" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         case "$(tar -tzf "$p")" in *e1*|*sum1*) fail "home folder chat packed" ;; esac
+                         assert_eq "" "$(mk_hidden_memory "$r")"; assert_eq "" "$(mk_hidden_memory_todo "$r" "$h")"; }
+test_discover_record_mode_trusted_only_when_imported() { fx_new; r=$(fx_project ws); fx_chat "$HOME/moved" m1; fx_chat "$HOME/other" o1
+                         mk_record_add "$r" chats . "$(mk_slug "$HOME/moved")" all; mk_record_add "$r" chats . "$(mk_slug "$HOME/other")" part
+                         assert_eq "" "$(mk_discover_chats "$r")"
+                         mk_record_add "$r" chats . "$(mk_slug "$HOME/moved")" imported
+                         assert_eq ".	$(mk_slug "$HOME/moved")	all" "$(mk_discover_chats "$r")"; }
+# Discovery writes no record lines; only import does.
+test_discover_writes_no_record() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; mk_discover_chats "$r" >/dev/null
+                         assert_eq "" "$(mk_record_list "$r" chats)"; }
+# A folder is "all" only when some chat in it was started inside the root (its first stamp).
+test_discover_sibling_only_folder_is_part() { fx_new; r=$(fx_project ws b); n=$(mk_slug "$r/b"); d="$(mk_projects_dir)/$n"
+                         fx_chat_moved "$HOME/ws-b" x1 "$r/b"; fx_chat "$HOME/ws-b" x2
+                         echo '{"type":"summary","summary":"sibling summary text"}' > "$d/x3.jsonl"; h=$n; _hm a.md
+                         assert_eq "b	$n	part" "$(mk_discover_chats "$r")"
+                         out=$(mk_export "$r" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         case "$(tar -tzf "$p")" in *x1*|*x2*|*x3*) fail "sibling chat packed" ;; esac
+                         assert_contains "$out" "outside_chats=1"
+                         out=$(mk_export "$r" --include-outside 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         assert_contains "$(tar -tzf "$p")" "x1.jsonl"; case "$(tar -tzf "$p")" in *x2*|*x3*) fail "sibling chat packed" ;; esac
+                         assert_eq "" "$(mk_hidden_memory "$r")"; assert_eq "" "$(mk_hidden_memory_todo "$r" "$n")"; }
+test_discover_root_folder_name_not_slug() { fx_new; r=$(fx_project ws); d="$(mk_projects_dir)/odd-name-1a2b"; mkdir -p "$d"
+                         printf '{"cwd":"%s","sessionId":"live"}\n' "$r" > "$d/live.jsonl"
+                         printf '{"cwd":"/other/device/ws","sessionId":"imp"}\n' > "$d/imp.jsonl"
+                         echo '{"type":"summary"}' > "$d/nost.jsonl"
+                         assert_eq ".	odd-name-1a2b	all" "$(mk_discover_chats "$r")"
+                         out=$(mk_export "$r" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p'); l=$(tar -tzf "$p")
+                         assert_contains "$out" "chats_total=3"; assert_contains "$out" "outside_chats=0"; assert_contains "$out" "foreign_chats=0"
+                         assert_contains "$l" "live.jsonl"; assert_contains "$l" "imp.jsonl"; assert_contains "$l" "nost.jsonl"; }
+# Look-alike names are compared without letter case (case-insensitive file systems).
+test_lookalike_case_mac() { fx_new; r=$(fx_project ws b); n=$(mk_slug "$r/b"); d="$(mk_projects_dir)/$n"
+                         fx_chat "$r/b" c1; mkdir -p "$d"; printf '{"cwd":"%s","sessionId":"up1"}\n' "$HOME/WS-b" > "$d/up1.jsonl"
+                         out=$(mk_export "$r" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         case "$(tar -tzf "$p")" in *up1*) fail "look-alike in other case packed" ;; esac
+                         assert_contains "$out" "foreign_chats=1"; }
+test_lookalike_case_windows() { fx_new; p="$(mk_projects_dir)/c--Users-a-ws-b"; mkdir -p "$p"
+                         printf '{"cwd":"C:\\\\Users\\\\a\\\\ws\\\\b","sessionId":"w1"}\n' > "$p/w1.jsonl"
+                         printf '{"cwd":"C:\\\\Users\\\\a\\\\ws-b","sessionId":"w2"}\n' > "$p/w2.jsonl"
+                         assert_eq "b	c--Users-a-ws-b	all" "$(mk_discover_chats /c/Users/a/ws 2>/dev/null)"
+                         assert_eq "foreign	$p/w2.jsonl
+own	$p/w1.jsonl" "$(_mk_folder_files /c/Users/a/ws "$p" all | sort)"; }
+# hidden-memory: an "all" folder that holds a look-alike chat has memories nobody can tell apart.
+test_hidden_memory_shared_row() { fx_new; r=$(fx_project ws b); n=$(mk_slug "$r/b"); h=$n
+                         fx_chat "$r/b" c1; fx_chat "$HOME/ws-b" c2; _hm a.md b.md
+                         assert_eq "shared	$n	2" "$(mk_hidden_memory "$r")"; assert_eq "" "$(mk_hidden_memory_todo "$r" "$n")"
+                         assert_eq "shared	$n	2" "$(bash "$ROOT/scripts/memkit.sh" hidden-memory "$r")"; }
 test_outside_chats_counts_inside_stamps() { fx_new; r=$(fx_project ws repo); fx_chat "$r" s1
-                         fx_chat "$HOME" h1 3 "$r"; fx_chat "$HOME" h2 3 "$r/repo"; fx_chat "$HOME" h3; fx_chat "$HOME" h4 3 "$HOME/ws2"
-                         fx_chat "$HOME/elsewhere" e1 3 "$r"
+                         fx_chat_moved "$HOME" h1 "$r"; fx_chat_moved "$HOME" h2 "$r/repo"; fx_chat "$HOME" h3; fx_chat "$HOME" h4 3 "$HOME/ws2"
+                         fx_chat_moved "$HOME/elsewhere" e1 "$r"
                          assert_eq ".	$(mk_slug "$HOME")	part" "$(mk_discover_chats "$r" | grep -F -- "$(mk_slug "$HOME")	")"
                          assert_eq "$(mk_slug "$HOME")	2
 $(mk_slug "$HOME/elsewhere")	1" "$(mk_outside_chats "$r" | sort)"
@@ -88,12 +129,12 @@ test_outside_chats_none() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; fx_chat
                          mk_record_add "$r" chats . "$(mk_slug "$HOME/gone")" part; fx_chat "$HOME/gone" g1
                          assert_eq "" "$(bash "$ROOT/scripts/memkit.sh" outside-chats "$r")"; }
 test_outside_chats_windows_stamp() { fx_new; p="$(mk_projects_dir)/C--Users-a"; mkdir -p "$p"
-                         printf '{"cwd":"C:\\\\Users\\\\a\\\\esl","sessionId":"w1"}\n' > "$p/w1.jsonl"
+                         printf '{"cwd":"C:\\\\Users\\\\a","sessionId":"w1"}\n{"cwd":"C:\\\\Users\\\\a\\\\esl","sessionId":"w1"}\n' > "$p/w1.jsonl"
                          printf '{"cwd":"C:\\\\Users\\\\a\\\\esl2","sessionId":"w2"}\n' > "$p/w2.jsonl"
                          printf '{"cwd":"C:\\\\Users\\\\a","sessionId":"w3"}\n' > "$p/w3.jsonl"
                          assert_eq ".	C--Users-a	part" "$(mk_discover_chats /c/Users/a/esl 2>/dev/null)"
                          assert_eq "C--Users-a	1" "$(mk_outside_chats /c/Users/a/esl 2>/dev/null)"; }
-test_hidden_memory_skips_part_folder() { fx_new; r=$(fx_project ws); fx_chat "$HOME" h1 3 "$r"; h=$(mk_slug "$HOME"); _hm a.md b.md
+test_hidden_memory_skips_part_folder() { fx_new; r=$(fx_project ws); fx_chat_moved "$HOME" h1 "$r"; h=$(mk_slug "$HOME"); _hm a.md b.md
                          assert_eq ".	$h	part" "$(mk_discover_chats "$r")"
                          assert_eq "" "$(mk_hidden_memory "$r")"; assert_eq "" "$(mk_hidden_memory_todo "$r" "$h")"
                          assert_eq "" "$(bash "$ROOT/scripts/memkit.sh" hidden-memory-todo "$r" "$h")"; }
