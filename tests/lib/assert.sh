@@ -30,3 +30,13 @@ assert_contains() {
     *) fail "expected to contain: [$2]  got: [$1]" ;;
   esac
 }
+
+# assert_file <path>: fails when the path does not exist.
+assert_file() {
+  [ -e "$1" ] || fail "expected to exist: [$1]"
+}
+
+# assert_no_file <path>: fails when the path exists.
+assert_no_file() {
+  [ ! -e "$1" ] || fail "expected not to exist: [$1]"
+}
