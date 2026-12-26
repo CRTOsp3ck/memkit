@@ -146,3 +146,18 @@ test_find_root_start_in_root() { fx_new; r=$(fx_project ws repo); mkdir -p "$r/.
                          ln -s "$r" "$HOME/link"; assert_eq "root=$(_c "$r")" "$(MKS find-root "$HOME/link/repo" | sed -n 1p)"
                          assert_eq yes "$(_sir "$HOME/link/repo")"
                          if [ -d "$HOME/WS/repo" ]; then assert_eq yes "$(_sir "$HOME/WS/repo")"; fi; }
+# Fix round 3: a start reached through a symlink to a folder inside the root is inside it (judged by physical paths).
+test_find_root_symlink_start_inside_root() { fx_new; r=$(fx_project ws); mkdir -p "$r/.claude/memory" "$r/a/b/repo" "$r/plain"
+                         _pointer "$r/a/b/repo" "$r/.claude/memory"; ln -s "$r/a/b/repo" "$HOME/replink"
+                         out=$(MKS find-root "$HOME/replink")
+                         assert_eq "root=$(_c "$r")
+start=$(_c "$HOME/replink")
+source=pointer
+start_in_root=yes" "$out"
+                         _pointer "$r/plain" "$r/.claude/memory"; ln -s "$r/plain" "$HOME/plainlink"
+                         assert_eq yes "$(_sir "$HOME/plainlink")"; assert_eq "start=$(_c "$HOME/plainlink")" "$(MKS find-root "$HOME/plainlink" | sed -n 2p)"; }
+test_find_root_start_in_root_pins() { fx_new; r=$(fx_project ws); mkdir -p "$r/.claude/memory" "$r/backup/copy"
+                         _pointer "$r/backup/copy" "$r/.claude/memory"; assert_eq yes "$(_sir "$r/backup/copy")"
+                         p=$(fx_project p); mkdir -p "$p/sub/.claude/memory"; _pointer "$p" "$p/sub/.claude/memory"
+                         assert_eq "root=$(_c "$p/sub")" "$(MKS find-root "$p" | sed -n 1p)"; assert_eq no "$(_sir "$p")"
+                         w=$(fx_project ws2); _pointer "$w" "$r/.claude/memory"; assert_eq no "$(_sir "$w")"; }

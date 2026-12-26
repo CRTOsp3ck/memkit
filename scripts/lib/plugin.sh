@@ -45,7 +45,8 @@ mk_user_setting() {
 }
 
 # mk_find_root <start>: CLI "find-root". Prints root=<path>, start=<path>, source=pointer|start and start_in_root=yes|no
-# (yes when the start folder is the root or inside it, by the shared inside test), paths in the plain
+# (yes when the start folder is the root or inside it, by the shared inside test on the paths as given or on
+# their physical paths), paths in the plain
 # form `cd && pwd` gives (no trailing slash, no "." or ".." parts). When <start>/.claude/settings.local.json
 # holds an autoMemoryDirectory that is absolute (a "~/" at the front means the home folder), ends in
 # /.claude/memory and names an existing folder, the root is that folder's parent's parent (source=pointer),
@@ -54,7 +55,7 @@ mk_user_setting() {
 # Same best-effort read as user-setting.
 mk_find_root() {
   [ $# -eq 1 ] || { echo "usage: memkit.sh find-root <start-folder>" >&2; return 2; }
-  local start v base root home sir
+  local start v base root home sir proot pstart
   start=$(CDPATH= cd -- "$1" 2>/dev/null && pwd) || { echo "memkit: not a folder: $1" >&2; return 2; }
   v=$(_mk_json_value "$start/.claude/settings.local.json" autoMemoryDirectory)
   case "$v" in "~/"*) v="$HOME/${v#\~/}" ;; esac
@@ -70,7 +71,14 @@ mk_find_root() {
     if [ -z "$home" ] || ! _mk_inside_into "$root" "$home"; then
       [ "$root" -ef "$start" ] && root="$start"
       sir=no
-      _mk_inside_into "$root" "$start" && sir=yes
+      if _mk_inside_into "$root" "$start"; then
+        sir=yes
+      else
+        # A start reached through a symlink to a folder inside the root: judge the two physical paths too.
+        proot=$(CDPATH= cd -P -- "$root" 2>/dev/null && pwd -P)
+        pstart=$(CDPATH= cd -P -- "$start" 2>/dev/null && pwd -P)
+        [ -n "$proot" ] && [ -n "$pstart" ] && _mk_inside_into "$proot" "$pstart" && sir=yes
+      fi
       printf 'root=%s\nstart=%s\nsource=pointer\nstart_in_root=%s\n' "$root" "$start" "$sir"
       return 0
     fi
