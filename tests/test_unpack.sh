@@ -78,3 +78,8 @@ test_import_side_files_complete_after_failed_copy() { src; fx_new; r=$(fx_projec
                          mkdir -p "$FX/x"; tar -xzf "$PACK" -C "$FX/x"
                          cmp -s "$(find "$FX/x" -path '*s1/subagents/a.jsonl')" "$d/s1/subagents/a.jsonl" || fail "side file not the pack's bytes"
                          assert_no_file "$d/s1/subagents/a.jsonl.memkit-tmp"; }
+test_import_merges_memory() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live; mkdir -p "$r/.claude/memory/promo"; echo LOCAL > "$r/.claude/memory/promo/recon.md"
+                         out=$(mk_import "$PACK" "$r" --session-id live); assert_contains "$out" "memory_incoming=1"
+                         assert_eq LOCAL "$(cat "$r/.claude/memory/promo/recon.md")"; assert_file "$r/.claude/memory/promo/recon.incoming.md"
+                         assert_eq 1 "$(find "$r/.claude/memkit-backups" -path '*/memory/promo/recon.md' | wc -l | tr -d ' ')"
+                         assert_eq 0 "$(find "$r/.claude/memkit-backups" -path '*/memory/memory/*' | wc -l | tr -d ' ')"; }

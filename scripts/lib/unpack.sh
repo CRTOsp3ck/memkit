@@ -2,11 +2,6 @@
 # Chat files are copied byte for byte (file times kept) and never edited.
 # A local chat is never overwritten without a copy in the backups folder.
 
-# Stub: the real mk_memory_merge (memory.sh) wins when it is already defined.
-if ! declare -F mk_memory_merge >/dev/null; then
-  mk_memory_merge() { return 0; }
-fi
-
 # _mk_u_backup_dir: makes (once) and prints this run's backups folder.
 _mk_u_backup_dir() {
   mkdir -p -- "$MK_U_BACKUP" || return 1
@@ -164,7 +159,7 @@ _mk_import_run() {
 
   mem_added=0 mem_same=0 mem_in=0 mem_amb=0
   if [ -d "$un/memkit-pack/memory" ]; then
-    memout=$(mk_memory_merge "$un/memkit-pack/memory" "$root/.claude/memory" "$MK_U_BACKUP/memory") || return 1
+    memout=$(mk_memory_merge "$un/memkit-pack/memory" "$root/.claude/memory" "$MK_U_BACKUP") || return 1
     for k in memory_added memory_same memory_incoming memory_ambiguous; do
       v=$(_mk_u_key "$memout" "$k")
       case "$k" in

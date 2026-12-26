@@ -1,0 +1,107 @@
+# Tests for memory.sh. m = the project memory folder, inc = an incoming folder, b = a backups folder.
+
+_mf() { mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; }
+_mem_setup() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; inc="$FX/inc"; b="$r/.claude/memkit-backups/t"; mkdir -p "$inc"; }
+
+test_init_is_idempotent() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; mk_init_memory "$r"; echo extra >> "$m/MEMORY.md"; mk_init_memory "$r"
+                         assert_contains "$(cat "$m/MEMORY.md")" extra; assert_file "$m/working-rules/INDEX.md"; assert_file "$m/unsorted/INDEX.md"; assert_file "$m/.memkit-id"
+                         assert_file "$m/archive"; assert_contains "$(cat "$m/MEMORY.md")" "<!-- memkit:areas -->"
+                         assert_eq "$(mk_project_id "$r")" "$(cat "$m/.memkit-id")"
+                         assert_contains "$(cat "$m/working-rules/INDEX.md")" "## Always for this area"; }
+test_init_keeps_existing_files() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; _mf "$m/working-rules/INDEX.md" "mine"; _mf "$m/MEMORY.md" "my own"
+                         mk_init_memory "$r"; assert_eq "mine" "$(cat "$m/working-rules/INDEX.md")"; assert_eq "my own" "$(cat "$m/MEMORY.md")"; }
+test_init_needs_existing_root() { fx_new; assert_exit 2 mk_init_memory "$FX/nope"; assert_exit 2 mk_init_memory; }
+test_init_relative_root() { fx_new; r=$(fx_project p); ( cd "$r" && mk_init_memory . ); assert_file "$r/.claude/memory/.memkit-id"; }
+test_add_area()        { fx_new; r=$(fx_project p); m="$r/.claude/memory"; mk_init_memory "$r"; mk_add_area "$m" shaders "shader code"; mk_add_area "$m" shaders "shader code"
+                         assert_eq 1 "$(grep -c '^- \[shaders\](shaders/INDEX.md) — shader code$' "$m/MEMORY.md")"; assert_file "$m/shaders/INDEX.md"
+                         assert_eq "# shaders" "$(head -n 1 "$m/shaders/INDEX.md")"; assert_contains "$(cat "$m/shaders/INDEX.md")" "## Always for this area"; }
+test_add_area_lands_after_marker() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; mk_init_memory "$r"; mk_add_area "$m" shaders "shader code"
+                         line=$(grep -n -F '<!-- memkit:areas -->' "$m/MEMORY.md" | cut -d: -f1); at=$(grep -n -F '(shaders/INDEX.md)' "$m/MEMORY.md" | cut -d: -f1)
+                         [ "$at" -gt "$line" ] || fail "area line not after the marker"
+                         assert_eq 1 "$(grep -c -F '(working-rules/INDEX.md)' "$m/MEMORY.md")"; }
+test_add_area_refuses_bad_names() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; mk_init_memory "$r"
+                         assert_exit 2 mk_add_area "$m" "" d; assert_exit 2 mk_add_area "$m" "a/b" d; assert_exit 2 mk_add_area "$m" ".hid" d
+                         assert_exit 2 mk_add_area "$m" onlytwo; assert_exit 2 mk_add_area; }
+test_add_area_needs_marker() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; assert_exit 2 mk_add_area "$m" x d
+                         _mf "$m/MEMORY.md" "no marker here"; assert_exit 2 mk_add_area "$m" x d; assert_no_file "$m/x"; }
+test_memory_find()     { fx_new; r=$(fx_project p); m="$r/.claude/memory"; fx_memory "$r" promo a; fx_memory "$r" archive a; fx_memory "$r" wiz b
+                         assert_eq "archive/a.md
+promo/a.md" "$(mk_memory_find "$m" a.md)"; assert_eq "wiz/b.md" "$(mk_memory_find "$m" b.md)"; assert_eq "" "$(mk_memory_find "$m" c.md)"
+                         assert_exit 2 mk_memory_find "$m"; }
+
+test_merge_into_nothing() { _mem_setup; _mf "$inc/promo/recon.md" r; _mf "$inc/promo/INDEX.md" i; _mf "$inc/MEMORY.md" M; _mf "$inc/map.md" p; _mf "$inc/.memkit-id" X
+                         out=$(mk_memory_merge "$inc" "$m" "$b"); assert_contains "$out" "memory_added=1"; assert_contains "$out" "memory_same=0"
+                         assert_file "$m/promo/recon.md"; assert_file "$m/promo/INDEX.md"; assert_file "$m/MEMORY.md"; assert_file "$m/map.md"; assert_eq X "$(cat "$m/.memkit-id")"
+                         assert_no_file "$b"; }
+test_merge_new_file_copied() { _mem_setup; _mf "$m/promo/a.md" A; _mf "$inc/promo/b.md" B
+                         out=$(mk_memory_merge "$inc" "$m" "$b"); assert_contains "$out" "memory_added=1"
+                         assert_eq B "$(cat "$m/promo/b.md")"; assert_eq A "$(cat "$b/memory/promo/a.md")"; assert_no_file "$b/memory/memory"; }
+test_merge_new_file_new_area() { _mem_setup; _mf "$m/promo/a.md" A; _mf "$inc/fresh/b.md" B
+                         mk_memory_merge "$inc" "$m" "$b" >/dev/null; assert_eq B "$(cat "$m/fresh/b.md")"; }
+test_merge_same_skipped() { _mem_setup; _mf "$m/promo/a.md" A; _mf "$inc/promo/a.md" A
+                         out=$(mk_memory_merge "$inc" "$m" "$b"); assert_contains "$out" "memory_same=1"; assert_contains "$out" "memory_added=0"; assert_contains "$out" "memory_incoming=0"; }
+test_merge_differs_set_aside() { _mem_setup; _mf "$m/promo/a.md" LOCAL; _mf "$inc/promo/a.md" INCOMING
+                         out=$(mk_memory_merge "$inc" "$m" "$b"); assert_contains "$out" "memory_incoming=1"
+                         assert_eq LOCAL "$(cat "$m/promo/a.md")"; assert_eq INCOMING "$(cat "$m/promo/a.incoming.md")"; assert_eq LOCAL "$(cat "$b/memory/promo/a.md")"; }
+test_merge_archived_stays_archived() { _mem_setup; _mf "$m/archive/a.md" A; _mf "$inc/promo/a.md" A
+                         out=$(mk_memory_merge "$inc" "$m" "$b"); assert_contains "$out" "memory_same=1"; assert_no_file "$m/promo/a.md"; }
+test_merge_moved_area_stays() { _mem_setup; _mf "$m/wiz/a.md" LOCAL; _mf "$inc/promo/a.md" INCOMING
+                         mk_memory_merge "$inc" "$m" "$b" >/dev/null; assert_file "$m/wiz/a.incoming.md"; assert_no_file "$m/promo/a.md"; assert_eq LOCAL "$(cat "$m/wiz/a.md")"; }
+test_merge_ambiguous_name() { _mem_setup; _mf "$m/promo/a.md" P; _mf "$m/wiz/a.md" W; _mf "$inc/promo/a.md" I
+                         out=$(mk_memory_merge "$inc" "$m" "$b" 2>"$FX/err"); err=$(cat "$FX/err"); assert_contains "$out" "memory_ambiguous=1"
+                         assert_contains "$err" "ambiguous	a.md	"; assert_contains "$err" "promo/a.md"; assert_contains "$err" "wiz/a.md"
+                         assert_eq P "$(cat "$m/promo/a.md")"; assert_eq W "$(cat "$m/wiz/a.md")"; assert_eq I "$(cat "$m/promo/a.incoming.md")"; }
+test_merge_index_differs() { _mem_setup; _mf "$m/promo/INDEX.md" LOCAL; _mf "$inc/promo/INDEX.md" INCOMING; _mf "$m/MEMORY.md" M; _mf "$inc/MEMORY.md" N
+                         out=$(mk_memory_merge "$inc" "$m" "$b"); assert_file "$m/promo/INDEX.incoming.md"; assert_eq LOCAL "$(cat "$m/promo/INDEX.md")"
+                         assert_eq N "$(cat "$m/MEMORY.incoming.md")"; assert_contains "$out" "memory_incoming=0"; assert_contains "$out" "memory_added=0"; }
+test_merge_keeps_local_id() { _mem_setup; _mf "$m/.memkit-id" L; _mf "$inc/.memkit-id" I
+                         mk_memory_merge "$inc" "$m" "$b" >/dev/null; assert_eq L "$(cat "$m/.memkit-id")"; assert_no_file "$m/.memkit-id.incoming.md"; assert_no_file "$m/.memkit-id.incoming"; }
+test_merge_structural_missing_copied() { _mem_setup; _mf "$m/promo/a.md" A; _mf "$inc/map.md" P; _mf "$inc/promo/INDEX.md" I
+                         out=$(mk_memory_merge "$inc" "$m" "$b"); assert_eq P "$(cat "$m/map.md")"; assert_eq I "$(cat "$m/promo/INDEX.md")"; assert_contains "$out" "memory_added=0"; }
+test_merge_ignores_incoming_files() { _mem_setup; _mf "$m/promo/a.md" A; _mf "$inc/promo/a.md" A; _mf "$inc/promo/z.incoming.md" Z
+                         out=$(mk_memory_merge "$inc" "$m" "$b"); assert_no_file "$m/promo/z.incoming.md"; assert_contains "$out" "memory_added=0"; assert_contains "$out" "memory_same=1"; }
+test_merge_into_nothing_counts_memories_only() { _mem_setup; _mf "$inc/promo/a.md" A; _mf "$inc/promo/b.md" B; _mf "$inc/promo/c.incoming.md" C; _mf "$inc/MEMORY.md" M
+                         out=$(mk_memory_merge "$inc" "$m" "$b"); assert_contains "$out" "memory_added=2"; assert_no_file "$m/promo/c.incoming.md"; }
+test_merge_incoming_file_existing() { _mem_setup; _mf "$m/promo/a.md" LOCAL; _mf "$m/promo/a.incoming.md" OLD; _mf "$inc/promo/a.md" NEW
+                         mk_memory_merge "$inc" "$m" "$b" >/dev/null; assert_eq NEW "$(cat "$m/promo/a.incoming.md")"; assert_eq OLD "$(cat "$b/memory/promo/a.incoming.md")"
+                         assert_eq LOCAL "$(cat "$m/promo/a.md")"; }
+test_merge_twice_changes_nothing() { _mem_setup; _mf "$m/promo/a.md" LOCAL; _mf "$m/wiz/c.md" C1; _mf "$m/promo/c.md" C2
+                         _mf "$inc/promo/a.md" INCOMING; _mf "$inc/promo/new.md" N; _mf "$inc/promo/c.md" C3; _mf "$inc/promo/INDEX.md" I
+                         mk_memory_merge "$inc" "$m" "$b" >/dev/null 2>&1; before=$(cd "$m" && find . -type f | sort | xargs cat | cksum); files=$(cd "$m" && find . -type f | sort)
+                         out=$(mk_memory_merge "$inc" "$m" "$FX/b2" 2>/dev/null); assert_contains "$out" "memory_added=0"
+                         assert_eq "$files" "$(cd "$m" && find . -type f | sort)"; assert_eq "$before" "$(cd "$m" && find . -type f | sort | xargs cat | cksum)"; }
+test_merge_usage()     { fx_new; assert_exit 2 mk_memory_merge; assert_exit 2 mk_memory_merge a b; assert_exit 2 mk_memory_merge "$FX/nope" "$FX/m" "$FX/b"; }
+
+test_review_order()    { _mem_setup; mkdir -p "$m"
+                         _mf "$m/promo/a.md" $'---\nname: a\n---\n**Review by:** 2026-01-01'
+                         _mf "$m/promo/b.md" $'---\nname: b\nmetadata:\n  type: project\n  modified: 2026-03-01\n---\n**Review by:** 2099-01-01'
+                         _mf "$m/promo/c.md" $'---\nname: c\nmetadata:\n  modified: 2026-02-01\n---\nbody'
+                         _mf "$m/archive/z.md" $'---\nname: z\n---\n**Review by:** 2020-01-01'
+                         _mf "$m/promo/INDEX.md" index; _mf "$m/MEMORY.md" M; _mf "$m/map.md" P; _mf "$m/promo/q.incoming.md" $'**Review by:** 2020-01-01'
+                         out=$(mk_review_list "$m" 2026-12-26 | cut -f1,4 | tr '\t' ' ' | tr '\n' ';')
+                         assert_eq "overdue promo/a.md;undated promo/c.md;dated promo/b.md;" "$out"
+                         assert_eq "overdue	2026-01-01		promo/a.md" "$(mk_review_list "$m" 2026-12-26 | head -n 1)"
+                         assert_eq "dated	2099-01-01	2026-03-01	promo/b.md" "$(mk_review_list "$m" 2026-12-26 | tail -n 1)"; }
+test_review_sorting_rules() { _mem_setup; mkdir -p "$m"
+                         _mf "$m/x/late.md" $'---\nname: l\n---\n**Review by:** 2026-06-01'; _mf "$m/x/early.md" $'---\nname: e\n---\n**Review by:** 2026-02-01'
+                         _mf "$m/x/old.md" $'---\nname: o\nmetadata:\n  modified: 2025-01-01\n---\nb'; _mf "$m/x/none.md" $'---\nname: n\n---\nb'
+                         out=$(mk_review_list "$m" 2026-12-26 | cut -f4 | tr '\n' ';')
+                         assert_eq "x/early.md;x/late.md;x/none.md;x/old.md;" "$out"; }
+test_review_today_boundary() { _mem_setup; mkdir -p "$m"; _mf "$m/x/t.md" $'---\nname: t\n---\n**Review by:** 2026-12-26'
+                         assert_eq "dated" "$(mk_review_list "$m" 2026-12-26 | cut -f1)"; assert_eq "overdue" "$(mk_review_list "$m" 2026-12-27 | cut -f1)"; }
+test_review_default_today() { _mem_setup; mkdir -p "$m"; _mf "$m/x/t.md" $'---\nname: t\n---\n**Review by:** 2000-01-01'; assert_eq "overdue" "$(mk_review_list "$m" | cut -f1)"; }
+test_review_usage()    { fx_new; assert_exit 2 mk_review_list; assert_exit 2 mk_review_list "$FX/nope"; }
+
+test_drift_clean()     { fx_new; r=$(fx_project p); m="$r/.claude/memory"; fx_memory "$r" promo a; assert_eq "" "$(mk_check_drift "$m")"
+                         mk_init_memory "$r"; assert_eq "" "$(mk_check_drift "$m")"; }
+test_drift_finds_all() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; mk_init_memory "$r"; fx_memory "$r" promo a
+                         echo "- [x](promo/a.md) — x" >> "$m/MEMORY.md"
+                         _mf "$m/promo/orphan.md" body; echo "- [gone](gone.md)" >> "$m/promo/INDEX.md"
+                         fx_memory "$r" unsorted u; _mf "$m/promo/a.incoming.md" inc
+                         out=$(mk_check_drift "$m")
+                         assert_contains "$out" "stray-top-line	- [x](promo/a.md) — x"; assert_contains "$out" "no-index-line	promo/orphan.md"
+                         assert_contains "$out" "dead-index-line	promo/INDEX.md	gone.md"; assert_contains "$out" "unsorted	unsorted/u.md"
+                         assert_contains "$out" "incoming	promo/a.incoming.md"
+                         assert_eq 5 "$(printf '%s\n' "$out" | wc -l | tr -d ' ')"; }
+test_drift_ignores_archive() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; mk_init_memory "$r"; _mf "$m/archive/old.md" body; assert_eq "" "$(mk_check_drift "$m")"; }
+test_drift_usage()     { fx_new; assert_exit 2 mk_check_drift; assert_exit 2 mk_check_drift "$FX/nope"; }
