@@ -103,6 +103,8 @@ The plugin commands keep these out of git for you, through `.git/info/exclude`, 
 - No encryption. See the warning above.
 - Review dates are kept per device, so a memory reviewed on one device may be offered again on another.
 - Memories are matched by file name. Two different memories with one name in different areas count as the same memory when sorting in or merging.
+- Export tells a project's own chat folders apart by Claude Code's folder name, which memkit rebuilds from the path. If a project's path is very long or has letters outside A to Z, the names may not match, and export will then ask about every chat as "started elsewhere".
+- Claude Code turns `ws-b` and `ws/b` into the same chat folder name, so their chats share one folder. Export leaves out the chats started in the other folder and says how many; any of them that also worked in the project are packed only if you say so.
 - Reopening chats under a different Claude account has not been tested.
 - Windows has not been tested yet beyond what the test suite covers on macOS bash 3.2. The Windows trial is not yet recorded.
 - Claude Code deletes chats older than `cleanupPeriodDays` (30 by default) when it starts. This can silently remove imported old chats. Import warns you; see Script only.

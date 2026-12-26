@@ -97,3 +97,9 @@ test_hidden_memory_skips_part_folder() { fx_new; r=$(fx_project ws); fx_chat "$H
                          assert_eq ".	$h	part" "$(mk_discover_chats "$r")"
                          assert_eq "" "$(mk_hidden_memory "$r")"; assert_eq "" "$(mk_hidden_memory_todo "$r" "$h")"
                          assert_eq "" "$(bash "$ROOT/scripts/memkit.sh" hidden-memory-todo "$r" "$h")"; }
+test_outside_chats_windows_collision() { fx_new; p="$(mk_projects_dir)/C--Users-a-ws-b"; mkdir -p "$p"
+                         printf '{"cwd":"C:\\\\Users\\\\a\\\\ws\\\\b","sessionId":"w1"}\n' > "$p/w1.jsonl"
+                         printf '{"cwd":"C:\\\\Users\\\\a\\\\ws-b","sessionId":"w2"}\n' > "$p/w2.jsonl"
+                         printf '{"cwd":"C:\\\\Users\\\\a\\\\ws-b","sessionId":"w3"}\n{"cwd":"C:\\\\Users\\\\a\\\\ws\\\\b","sessionId":"w3"}\n' > "$p/w3.jsonl"
+                         assert_eq "b	C--Users-a-ws-b	all" "$(mk_discover_chats /c/Users/a/ws 2>/dev/null)"
+                         assert_eq "C--Users-a-ws-b	1" "$(mk_outside_chats /c/Users/a/ws 2>/dev/null)"; }

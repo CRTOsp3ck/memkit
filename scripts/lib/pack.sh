@@ -68,7 +68,7 @@ _mk_pack_chats() {
 # _mk_export_run <root> <stage> <out> <since> <extras-file> <include-outside: 0|1>
 _mk_export_run() {
   local root="$1" stage="$2" out="$3" since="$4" extras="$5" include="$6"
-  local proj ref="" pid folder group mode n total=0 pack name stamp mem_files=0 outside=0 cnt
+  local proj ref="" pid folder group mode n total=0 pack name stamp mem_files=0 outside=0 foreign=0 cnt look_n
   local newest="" f version="" account="" rows="$stage/.rows" found="$stage/.found" only="$stage/.only"
   proj=$(mk_projects_dir)
 
@@ -108,7 +108,10 @@ EOF3
       [ "$mode" != part ] || printf '%s\t%s\tpart\n' "$group" "$folder"
     done < "$found"
   } > "$rows" || { echo "memkit: could not list the chat folders; export stopped" >&2; return 1; }
-  local seen=""
+  local seen="" named="" look="$stage/.look" inside="$stage/.inside"
+  while IFS="$MK_TAB" read -r group folder mode; do
+    [ -n "$folder" ] && named="$named$MK_TAB$folder$MK_TAB"
+  done < "$extras"
   while IFS="$MK_TAB" read -r group folder mode; do
     [ -n "$folder" ] || continue
     [ -d "$proj/$folder" ] || { echo "memkit: chat folder not found: $folder" >&2; continue; }
@@ -121,9 +124,37 @@ EOF3
       outside=$((outside + cnt))
       [ "$include" = 1 ] && [ "$cnt" -gt 0 ] || continue
       _mk_pack_chats "$stage" "$proj/$folder" "$group" "$ref" "$only" || return 1
-    else
-      _mk_pack_chats "$stage" "$proj/$folder" "$group" "$ref" || return 1
+      continue
     fi
+    case "$named" in
+      *"$MK_TAB$folder$MK_TAB"*) look_n=0 ;;
+      *) _mk_lookalike_chats "$root" "$proj/$folder" > "$look"; look_n=$(grep -c . "$look" | tr -d ' ') ;;
+    esac
+    if [ "$look_n" -eq 0 ]; then
+      # Named with --extra, or no look-alike: every chat, as always.
+      _mk_pack_chats "$stage" "$proj/$folder" "$group" "$ref" || return 1
+      continue
+    fi
+    # Look-alikes were started in another folder with this folder's name: handled like a "part" folder's chats.
+    _mk_inside_chats "$root" "$proj/$folder" > "$inside"
+    : > "$only"
+    for f in "$proj/$folder"/*.jsonl; do
+      [ -f "$f" ] || continue
+      if ! grep -Fxq -- "$f" "$look"; then
+        printf '%s\n' "$f" >> "$only"
+        continue
+      fi
+      if grep -Fxq -- "$f" "$inside"; then
+        outside=$((outside + 1))
+        if [ "$include" = 1 ]; then
+          printf '%s\n' "$f" >> "$only"
+          continue
+        fi
+      fi
+      foreign=$((foreign + 1))
+    done
+    [ -s "$only" ] || continue
+    _mk_pack_chats "$stage" "$proj/$folder" "$group" "$ref" "$only" || return 1
   done < "$rows"
 
   for f in "$stage"/memkit-pack/chats/*/*.jsonl; do
@@ -168,8 +199,12 @@ EOF3
   printf 'memory_files=%s\n' "$mem_files"
   printf 'outside_chats=%s\n' "$outside"
   if [ "$include" = 1 ]; then echo "outside_included=yes"; else echo "outside_included=no"; fi
+  printf 'foreign_chats=%s\n' "$foreign"
   if [ "$outside" -gt 0 ] && [ "$include" != 1 ]; then
     echo "memkit: $outside chats that were started outside this project but worked in it were left out. Add --include-outside to pack them." >&2
+  fi
+  if [ "$foreign" -gt 0 ]; then
+    echo "memkit: $foreign chats in this project's chat folders were started in another folder with the same folder name and were left out." >&2
   fi
   echo "This pack holds your Claude account id, your organisation id, and everything pasted into these chats. Keep it on your own devices. Do not share it." >&2
 }

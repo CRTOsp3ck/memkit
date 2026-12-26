@@ -3,6 +3,9 @@
 # inside the project; every chat in it belongs), or when the user named it with --extra.
 # It is "part" when some chat in it has a stamp inside the root but its name is not the slug of any
 # such path (its sessions were started elsewhere); only the chats with a stamp inside the root belong.
+# Two start folders can share one hidden folder name (ws/b inside the root, ws-b outside it). In an "all"
+# folder, a chat whose first stamp is outside the root but has the folder's name is a "look-alike": it was
+# started outside the project and is handled like a chat in a "part" folder.
 
 # _mk_has_chats <folder-path>: succeeds when the folder holds at least one <id>.jsonl file.
 _mk_has_chats() {
@@ -13,10 +16,13 @@ _mk_has_chats() {
   return 1
 }
 
+# A path stamp as written in a chat file.
+MK_CWD_PAT='"cwd":"[^"]*"'
+
 # _mk_raw_stamps <folder-path>: distinct "cwd":"..." fields of its chats, exactly as written.
 _mk_raw_stamps() {
   _mk_has_chats "$1" || return 0
-  grep -oh '"cwd":"[^"]*"' "$1"/*.jsonl 2>/dev/null | sort -u
+  grep -oh "$MK_CWD_PAT" "$1"/*.jsonl 2>/dev/null | sort -u
   return 0
 }
 
@@ -54,6 +60,64 @@ EOF2
 # _mk_count_inside <root> <folder-path>: how many chat files in the folder carry a stamp inside the root.
 _mk_count_inside() {
   _mk_inside_chats "$1" "$2" | grep -c . | tr -d ' '
+}
+
+# _mk_first_raw_stamp <chat-file>: its first "cwd":"..." field in file order (the folder the session was
+# started in), exactly as written; nothing if it has none.
+_mk_first_raw_stamp() {
+  grep -m 1 -o "$MK_CWD_PAT" -- "$1" 2>/dev/null | head -n 1
+  return 0
+}
+
+# _mk_stamp_lookalike <root> <folder-name> <raw-stamp>: succeeds when the stamp's path is outside the root
+# but has this hidden folder's name: a different local folder whose sessions share the hidden folder.
+_mk_stamp_lookalike() {
+  local p
+  [ -n "$3" ] || return 1
+  p=$(printf '%s\n' "$3" | _mk_stamp_path)
+  mk_rel_path "$1" "$p" >/dev/null && return 1
+  [ "$(mk_slug "$p")" = "$2" ]
+}
+
+# _mk_lookalike_chats <root> <folder-path>: the chat files in the folder whose first stamp is a look-alike
+# (see _mk_stamp_lookalike), one path per line. They were started outside the project.
+_mk_lookalike_chats() {
+  local raw name f n=0
+  local -a pats
+  name="${2##*/}"
+  while IFS= read -r raw; do
+    [ -n "$raw" ] || continue
+    if _mk_stamp_lookalike "$1" "$name" "$raw"; then
+      pats[n]="-e"
+      pats[n + 1]="$raw"
+      n=$((n + 2))
+    fi
+  done <<EOF2
+$(_mk_raw_stamps "$2")
+EOF2
+  [ "$n" -gt 0 ] || return 0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    _mk_stamp_lookalike "$1" "$name" "$(_mk_first_raw_stamp "$f")" && printf '%s\n' "$f"
+  done <<EOF2
+$(grep -l -F "${pats[@]}" -- "$2"/*.jsonl 2>/dev/null)
+EOF2
+  return 0
+}
+
+# _mk_lookalike_inside <root> <folder-path>: the look-alike chat files that also carry a stamp inside the root.
+_mk_lookalike_inside() {
+  local look inside f
+  look=$(_mk_lookalike_chats "$1" "$2")
+  [ -n "$look" ] || return 0
+  inside=$(_mk_inside_chats "$1" "$2")
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    printf '%s\n' "$inside" | grep -Fxq -- "$f" && printf '%s\n' "$f"
+  done <<EOF2
+$look
+EOF2
+  return 0
 }
 
 # _mk_folder_judge <root> <folder-path>: "group<TAB>all|part" for a folder with a stamp inside the root;
@@ -128,16 +192,21 @@ mk_discover() {
   mk_discover_chats "$1"
 }
 
-# mk_outside_chats <root>: CLI "outside-chats". For each "part" folder, "hidden-folder<TAB>n", where n is
-# the number of its chat files with a stamp inside the root. Folders with none are left out.
+# mk_outside_chats <root>: CLI "outside-chats". "hidden-folder<TAB>n" per folder, where n is the number of
+# chats started outside the project that carry a stamp inside the root: in a "part" folder, every chat with
+# such a stamp; in an "all" folder, the look-alikes with such a stamp. Folders with none are left out.
 mk_outside_chats() {
   [ $# -eq 1 ] || { echo "usage: memkit.sh outside-chats <root>" >&2; return 2; }
   local root proj group folder mode n
   root=$(mk_abs_path "$1")
   proj=$(mk_projects_dir)
   while IFS="$MK_TAB" read -r group folder mode; do
-    [ "$mode" = part ] || continue
-    n=$(_mk_count_inside "$root" "$proj/$folder")
+    [ -n "$folder" ] || continue
+    if [ "$mode" = part ]; then
+      n=$(_mk_count_inside "$root" "$proj/$folder")
+    else
+      n=$(_mk_lookalike_inside "$root" "$proj/$folder" | grep -c . | tr -d ' ')
+    fi
     [ "$n" -gt 0 ] && printf '%s\t%s\n' "$folder" "$n"
   done <<EOF2
 $(mk_discover_chats "$root")

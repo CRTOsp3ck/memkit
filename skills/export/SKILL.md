@@ -65,11 +65,11 @@ An `--extra` folder is packed whole: every chat in it goes in, whatever it was a
 
 ## 4. Chats started outside the project
 
-Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" outside-chats "<root>"`. Each row is a hidden folder name, a tab, and a count: chats that were started in that other folder but did some work inside `<root>`. If it prints nothing, go to step 5.
+Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" outside-chats "<root>"`. Each row is a hidden folder name, a tab, and a count: chats in that hidden folder that were started outside `<root>` but did some work inside it. If it prints nothing, go to step 5.
 
 If it prints rows, tell the user:
 
-- how many chats in all were started outside this project folder but worked in it, and from which start folders. A hidden folder's name is the start folder's path with every character that is not a letter or a digit turned into `-`, so you cannot always undo it. Turn a name back into a path only as far as you are sure (for example, `-Users-me` is the home folder when the home folder is `/Users/me`); otherwise show the name as it is;
+- how many chats in all were started outside this project folder but worked in it, and from which start folders. A hidden folder's name is the start folder's path with every character that is not a letter or a digit turned into `-`, so you cannot always undo it. Turn a name back into a path only as far as you are sure (for example, `-Users-me` is the home folder when the home folder is `/Users/me`); otherwise show the name as it is. If the name is that of `<root>` or a folder inside it, do not call it the start folder: those chats were started in another folder whose name turns into the same hidden folder name (for example `ws-b` next to `ws/b`); say that instead;
 - that such a chat can also hold work on other projects, because it was started somewhere else;
 - that they are left out of the pack unless the user says to include them. Only these chats would go in, not the other chats in those folders.
 
@@ -79,7 +79,7 @@ If it prints rows, tell the user:
 
 Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" export "<root>"`, followed by the options from step 1, any `--extra` options from step 3, and `--include-outside` if the user said yes in step 4.
 
-- **Exit 0:** stdout has `pack=<path>`, one `group=<group>`, a tab, a count line per group, `chats_total=<n>`, `memory_files=<n>`, `outside_chats=<n>` and `outside_included=yes` or `no`. Any `memkit: chat folder not found` or `memkit: skipped a symbolic link` line on stderr is a thing left out: report it. A `memkit: <n> chats that were started outside this project ...` line on stderr is expected when the user did not say yes in step 4. If `pack` turns out to be inside `<root>` and the user did not agree to that in step 1, tell them plainly and ask them to move it out; do not move or delete it yourself.
+- **Exit 0:** stdout has `pack=<path>`, one `group=<group>`, a tab, a count line per group, `chats_total=<n>`, `memory_files=<n>`, `outside_chats=<n>`, `outside_included=yes` or `no`, and `foreign_chats=<n>`. Any `memkit: chat folder not found` or `memkit: skipped a symbolic link` line on stderr is a thing left out: report it. A `memkit: <n> chats that were started outside this project ...` line on stderr is expected when the user did not say yes in step 4. A `memkit: <n> chats in this project's chat folders were started in another folder ...` line goes with `foreign_chats`. If `pack` turns out to be inside `<root>` and the user did not agree to that in step 1, tell them plainly and ask them to move it out; do not move or delete it yourself.
 - **Exit 2:** an option is wrong (the message says which). Tell the user and stop.
 - **Any other exit:** show the message. No pack was written. Stop.
 
@@ -90,6 +90,7 @@ Tell the user, briefly:
 - the folder packed (`<root>`) and where the pack is (`pack`);
 - the chats per group (`.` is the project root; other groups are child repos), `chats_total`, and `memory_files`; if `--since` was used, that only chats changed since that date are in it;
 - `outside_chats`: how many chats were started outside this project folder but worked in it, and whether they were included (`outside_included`), even when the count is `0`;
+- only if `foreign_chats` is above `0`: that many chats in this project's chat folders were left out, because they were started in a different folder whose name looks the same once Claude Code turns it into a hidden folder name (such as `ws-b` next to `ws/b`). Chats from it that also worked in this project are in the `outside_chats` count;
 - anything left out (step 5);
 - to carry it to the other device themselves and run `/memkit:import <pack>` in a Claude session started in the project root there;
 - this warning, word for word: "This pack holds your Claude account id, your organisation id, and everything pasted into these chats. Keep it on your own devices. Do not share it."
