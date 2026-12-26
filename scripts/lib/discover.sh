@@ -15,6 +15,7 @@ mk_stamps() {
 # mk_discover_chats <root>: rows of "group<TAB>hidden-folder".
 mk_discover_chats() {
   local root="$1" proj d name stamp rel best bestlen group seen="" group_rec folder
+  root=$(mk_abs_path "$root")
   proj=$(mk_projects_dir)
 
   while IFS="$MK_TAB" read -r group_rec folder; do
@@ -67,6 +68,7 @@ mk_discover() {
 mk_hidden_memory() {
   [ $# -eq 1 ] || { echo "usage: memkit.sh hidden-memory <root>" >&2; return 2; }
   local root="$1" proj group folder n state
+  root=$(mk_abs_path "$root")
   proj=$(mk_projects_dir)
   while IFS="$MK_TAB" read -r group folder; do
     [ -n "$folder" ] || continue

@@ -1,5 +1,25 @@
 # Export: packs one project's memory, CLAUDE.md and chats into one .tar.gz.
 
+# _mk_cp <flags> <from> <to>: cp that names the file on failure.
+_mk_cp() {
+  cp "$1" -- "$2" "$3" || { echo "memkit: could not copy $2; export stopped, no pack written" >&2; return 1; }
+}
+
+# _mk_merge_side <from-dir> <to-dir>: copies every file; a file already in <to-dir> stays.
+_mk_merge_side() {
+  local from="$1" to="$2" f rel
+  mkdir -p -- "$to" || return 1
+  while IFS= read -r f; do
+    rel="${f#"$from"/}"
+    [ -e "$to/$rel" ] && continue
+    mkdir -p -- "$(dirname "$to/$rel")" || return 1
+    _mk_cp -p "$f" "$to/$rel" || return 1
+  done <<EOF2
+$(find "$from" -type f)
+EOF2
+  return 0
+}
+
 # _mk_pack_chats <stage> <folder-path> <group> <ref-file>
 # Copies the chats of one hidden folder into the numbered folder of its group.
 # Only <id>.jsonl files and their <id>/ side folders are packed.
@@ -20,16 +40,16 @@ _mk_pack_chats() {
     fi
     id="${f##*/}"
     id="${id%.jsonl}"
-    if [ -f "$dest/$id.jsonl" ]; then
-      # Same session id from two folders: keep the larger file.
-      [ "$(wc -c < "$f")" -gt "$(wc -c < "$dest/$id.jsonl")" ] || continue
-      rm -rf -- "$dest/$id.jsonl" "$dest/$id"
+    # Same session id from two folders: the larger file is packed.
+    if [ ! -f "$dest/$id.jsonl" ] || [ "$(wc -c < "$f")" -gt "$(wc -c < "$dest/$id.jsonl")" ]; then
+      _mk_cp -p "$f" "$dest/$id.jsonl" || return 1
     fi
-    cp -p -- "$f" "$dest/$id.jsonl"
+    # Side folders of both copies are merged; nothing is dropped.
     if [ -d "$src/$id" ]; then
-      cp -pR -- "$src/$id" "$dest/$id"
+      _mk_merge_side "$src/$id" "$dest/$id" || return 1
     fi
   done
+  return 0
 }
 
 # _mk_export_run <root> <stage> <out> <since> <extras-file>
@@ -45,25 +65,25 @@ _mk_export_run() {
     touch -t "$(printf '%s' "$since" | tr -d '-')0000" "$ref" || return 2
   fi
 
-  pid=$(mk_project_id "$root")
+  pid=$(mk_project_id "$root") || { echo "memkit: could not read or write the project id; export stopped" >&2; return 1; }
   mkdir -p "$stage/memkit-pack"
   : > "$stage/.groups"
 
   if [ -d "$root/.claude/memory" ]; then
     mkdir -p "$stage/memkit-pack/memory"
-    cp -pR -- "$root/.claude/memory/." "$stage/memkit-pack/memory/"
+    _mk_cp -pR "$root/.claude/memory/." "$stage/memkit-pack/memory/" || return 1
     mem_files=$(find "$root/.claude/memory" -type f | wc -l | tr -d ' ')
   fi
-  [ -f "$root/CLAUDE.md" ] && cp -p -- "$root/CLAUDE.md" "$stage/memkit-pack/CLAUDE.md"
+  if [ -f "$root/CLAUDE.md" ]; then _mk_cp -p "$root/CLAUDE.md" "$stage/memkit-pack/CLAUDE.md" || return 1; fi
 
-  { mk_discover_chats "$root"; cat "$extras"; } > "$rows"
+  { mk_discover_chats "$root" && cat "$extras"; } > "$rows" || { echo "memkit: could not list the chat folders; export stopped" >&2; return 1; }
   local seen=""
   while IFS="$MK_TAB" read -r group folder; do
     [ -n "$folder" ] || continue
     [ -d "$proj/$folder" ] || { echo "memkit: chat folder not found: $folder" >&2; continue; }
     case "$seen" in *"$MK_TAB$folder$MK_TAB"*) continue ;; esac
     seen="$seen$MK_TAB$folder$MK_TAB"
-    _mk_pack_chats "$stage" "$proj/$folder" "$group" "$ref"
+    _mk_pack_chats "$stage" "$proj/$folder" "$group" "$ref" || return 1
   done < "$rows"
 
   for f in "$stage"/memkit-pack/chats/*/*.jsonl; do
@@ -92,7 +112,11 @@ _mk_export_run() {
   stamp=$(date +%Y%m%d-%H%M%S)
   mkdir -p -- "$out"
   pack="${out%/}/$name-memkit-$stamp.tar.gz"
-  tar -czf "$pack" -C "$stage" memkit-pack || return 1
+  if ! tar -czf "$pack" -C "$stage" memkit-pack; then
+    rm -f -- "$pack"
+    echo "memkit: could not write the pack in $out; no pack written" >&2
+    return 1
+  fi
 
   printf 'pack=%s\n' "$pack"
   n=0
@@ -112,6 +136,7 @@ mk_export() {
   local root="${1%/}" out="" since="" extra stage extras rc
   shift
   [ -n "$root" ] || root="/"
+  root=$(mk_abs_path "$root")
   stage=$(mktemp -d "${TMPDIR:-/tmp}/memkit-stage.XXXXXX") || return 1
   extras="$stage/.extras"
   : > "$extras"

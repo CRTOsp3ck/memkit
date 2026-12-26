@@ -29,3 +29,28 @@ test_export_keeps_file_times() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; f=
                          touch -t 202506011200 "$f"; p=$(mk_export "$r" 2>/dev/null | sed -n 's/^pack=//p')
                          mkdir "$FX/x"; tar -xzf "$p" -C "$FX/x"; g=$(find "$FX/x" -name s1.jsonl)
                          [ ! "$g" -nt "$f" ] && [ ! "$f" -nt "$g" ] || fail "file time changed"; }
+test_export_copy_failure_stops() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; fx_chat "$r" s2; mkdir "$HOME/o"
+                         f="$(mk_projects_dir)/$(mk_slug "$r")/s2.jsonl"; chmod 000 "$f"
+                         out=$(mk_export "$r" --out "$HOME/o" 2>"$FX/err"); rc=$?; chmod 644 "$f"
+                         [ "$rc" -ne 0 ] || fail "expected non-zero exit"
+                         case "$out" in *pack=*) fail "printed a pack line" ;; esac
+                         assert_contains "$(cat "$FX/err")" "s2.jsonl"
+                         assert_eq "" "$(find "$HOME/o" -name '*.tar.gz')"; }
+test_export_unwritable_out() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; mkdir "$HOME/o"; chmod 500 "$HOME/o"
+                         out=$(mk_export "$r" --out "$HOME/o" 2>"$FX/err"); rc=$?; chmod 755 "$HOME/o"
+                         [ "$rc" -ne 0 ] || fail "expected non-zero exit"
+                         assert_contains "$(cat "$FX/err")" "no pack written"
+                         assert_eq "" "$(find "$HOME/o" -name '*.tar.gz')"; }
+test_export_relative_root() { fx_new; r=$(fx_project ws); fx_chat "$r" s1 ; ra=$(cd "$r" && pwd)
+                         out=$(cd "$HOME" && mk_export ws --out "$HOME" 2>/dev/null); assert_contains "$out" "chats_total=1"
+                         p=$(echo "$out" | sed -n 's/^pack=//p'); assert_contains "$(tar -xzOf "$p" memkit-pack/manifest.txt)" "source_root=$ra"
+                         out=$(cd "$r" && mk_export . --out "$HOME" 2>/dev/null); assert_contains "$out" "chats_total=1"
+                         p=$(echo "$out" | sed -n 's/^pack=//p'); assert_contains "$(tar -xzOf "$p" memkit-pack/manifest.txt)" "source_root=$ra"
+                         assert_contains "$p" "/ws-memkit-"; }
+test_export_duplicate_session_merges_sides() { fx_new; r=$(fx_project ws); fx_chat "$r" s1 3; fx_side "$r" s1
+                         fx_chat "$HOME/moved" s1 6; d="$(mk_projects_dir)/$(mk_slug "$HOME/moved")/s1/tool"; mkdir -p "$d"; echo x > "$d/b.txt"
+                         out=$(mk_export "$r" --extra "$(mk_slug "$HOME/moved")" 2>/dev/null)
+                         assert_contains "$out" "group=.	1"; assert_contains "$out" "chats_total=1"
+                         p=$(echo "$out" | sed -n 's/^pack=//p'); l=$(list "$p")
+                         assert_contains "$l" "s1/subagents/a.jsonl"; assert_contains "$l" "s1/tool/b.txt"
+                         assert_eq "6" "$(tar -xzOf "$p" memkit-pack/chats/1/s1.jsonl | wc -l | tr -d ' ')"; }

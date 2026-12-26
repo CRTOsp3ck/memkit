@@ -71,3 +71,14 @@ mk_child_repos() {
   done
   return 0
 }
+
+# mk_abs_path <dir>: a relative path to an existing folder becomes absolute; anything else is unchanged.
+mk_abs_path() {
+  local abs
+  case "$1" in /*|[A-Za-z]:*) printf '%s\n' "$1"; return 0 ;; esac
+  if [ -d "$1" ] && abs=$(cd -- "$1" 2>/dev/null && pwd); then
+    printf '%s\n' "$abs"
+  else
+    printf '%s\n' "$1"
+  fi
+}

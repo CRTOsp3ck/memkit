@@ -19,3 +19,6 @@ test_child_repos_root_is_repo() { fx_new; r=$(fx_project solo); git -C "$r" init
                          assert_eq "." "$(mk_child_repos "$r")"; }
 test_config_dir_default() { fx_new; unset CLAUDE_CONFIG_DIR
                          assert_eq "$HOME/.claude/projects" "$(mk_projects_dir)"; }
+test_abs_path()        { fx_new; mkdir -p "$HOME/a/b"; assert_eq "$(cd "$HOME/a/b" && pwd)" "$(cd "$HOME/a" && mk_abs_path b)"
+                         assert_eq "$(cd "$HOME/a" && pwd)" "$(cd "$HOME/a/b" && mk_abs_path ..)"
+                         assert_eq "no/such/dir" "$(mk_abs_path no/such/dir)"; }

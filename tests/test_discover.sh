@@ -28,3 +28,6 @@ test_paths_with_spaces() { fx_new; r=$(fx_project "my ws" "re po"); fx_chat "$r"
 test_hidden_memory_no_md() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; h=$(mk_slug "$r")
                          mkdir -p "$(mk_projects_dir)/$h/memory"; echo x > "$(mk_projects_dir)/$h/memory/a.txt"
                          assert_eq "" "$(mk_hidden_memory "$r")"; }
+test_discover_relative_root() { fx_new; r=$(fx_project ws); fx_chat "$r" s1
+                         assert_eq ".	$(mk_slug "$r")" "$(cd "$HOME" && mk_discover_chats ws)"
+                         assert_eq ".	$(mk_slug "$r")" "$(cd "$r" && mk_discover_chats .)"; }
