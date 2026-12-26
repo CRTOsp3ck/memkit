@@ -18,6 +18,22 @@ _mk_mem_structural() {
   return 1
 }
 
+# _mk_set_aside_name <file-name>: succeeds for a set-aside copy (*.incoming.md or *.incoming).
+_mk_set_aside_name() {
+  case "$1" in
+    ?*.incoming.md|?*.incoming) return 0 ;;
+  esac
+  return 1
+}
+
+# _mk_mem_area_ok <area>: fails, with a message, for an empty name, one with a /, or one starting with a dot.
+_mk_mem_area_ok() {
+  case "$1" in
+    ""|*/*|.*) echo "memkit: an area name must not be empty, contain /, or start with a dot: $1" >&2; return 1 ;;
+  esac
+  return 0
+}
+
 # _mk_mem_files <memory-dir>: relative paths of every memory (not structural, not *.incoming.md, not under archive/).
 _mk_mem_files() {
   local mem="${1%/}" f rel
@@ -57,9 +73,7 @@ mk_init_memory() {
 mk_add_area() {
   [ $# -eq 3 ] || { echo "usage: memkit.sh add-area <memory-dir> <area> <description>" >&2; return 2; }
   local mem="${1%/}" area="$2" desc="$3" file line tmp
-  case "$area" in
-    ""|*/*|.*) echo "memkit: an area name must not be empty, contain /, or start with a dot: $area" >&2; return 2 ;;
-  esac
+  _mk_mem_area_ok "$area" || return 2
   file="$mem/MEMORY.md"
   if [ ! -f "$file" ] || ! grep -Fxq -- "$MK_AREA_MARKER" "$file"; then
     echo "memkit: $file is missing or has no $MK_AREA_MARKER line; run init-memory first" >&2
@@ -330,13 +344,48 @@ mk_resolve_incoming() {
   [ -d "$root" ] || { echo "memkit: not a folder: $root" >&2; return 2; }
   rel=$(_mk_rel_inside "$root" "$2") || return 2
   name="${rel##*/}"
-  case "$name" in
-    ?*.incoming.md|?*.incoming) ;;
-    *) echo "memkit: not a set-aside copy (*.incoming.md or *.incoming): $2" >&2; return 2 ;;
-  esac
+  _mk_set_aside_name "$name" || { echo "memkit: not a set-aside copy (*.incoming.md or *.incoming): $2" >&2; return 2; }
   [ -f "$root/$rel" ] || { echo "memkit: no such file: $root/$rel" >&2; return 2; }
   dest=$(_mk_free_path "$root/.claude/memkit-backups/$(date +%Y%m%d-%H%M%S)/resolved/$rel")
   mkdir -p -- "$(dirname "$dest")" || return 1
   mv -- "$root/$rel" "$dest" || { echo "memkit: could not move $root/$rel" >&2; return 1; }
   printf 'moved\t%s\n' "$dest"
 }
+
+# mk_memory_move <memory-dir> <path> <area>: moves the memory at <path> (relative to <memory-dir>) to
+# <memory-dir>/<area>/<same file name>, making the area folder if needed. Never overwrites; touches no
+# index file. Prints moved<TAB><new path relative to memory-dir>.
+mk_memory_move() {
+  [ $# -eq 3 ] || { echo "usage: memkit.sh move-memory <memory-dir> <path> <area>" >&2; return 2; }
+  local mem area="$3" rel name dir dest
+  mem=$(mk_abs_path "${1%/}")
+  [ -d "$mem" ] || { echo "memkit: not a folder: $mem" >&2; return 2; }
+  rel=$(_mk_rel_inside "$mem" "$2") || return 2
+  _mk_mem_area_ok "$area" || return 2
+  if [ -L "$mem/$rel" ] || [ ! -f "$mem/$rel" ]; then
+    echo "memkit: not a regular file: $mem/$rel" >&2
+    return 2
+  fi
+  name="${rel##*/}"
+  case "$rel" in */*) dir="${rel%/*}" ;; *) dir="" ;; esac
+  if _mk_mem_structural "$rel" || _mk_set_aside_name "$name"; then
+    echo "memkit: not a memory (an index, map.md, .memkit-id or a set-aside copy): $rel" >&2
+    return 2
+  fi
+  [ "$dir" != "$area" ] || { echo "memkit: already in $area: $rel" >&2; return 2; }
+  dest="$mem/$area/$name"
+  if [ -e "$dest" ] || [ -L "$dest" ]; then
+    echo "memkit: something is already at $area/$name; nothing moved" >&2
+    return 1
+  fi
+  mkdir -p -- "$mem/$area" || { echo "memkit: could not make the folder $mem/$area" >&2; return 1; }
+  mv -n -- "$mem/$rel" "$dest" || { echo "memkit: could not move $mem/$rel" >&2; return 1; }
+  if [ -e "$mem/$rel" ] || [ -L "$mem/$rel" ]; then
+    echo "memkit: could not move $mem/$rel; nothing moved" >&2
+    return 1
+  fi
+  printf 'moved\t%s\n' "$area/$name"
+}
+
+# The CLI name is move-memory.
+mk_move_memory() { mk_memory_move "$@"; }

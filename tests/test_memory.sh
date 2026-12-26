@@ -198,3 +198,47 @@ test_numbered_incoming_is_a_set_aside_copy() { _mem_setup; _mf "$m/promo/x.md" $
                          _mf "$inc/promo/y.2.incoming.md" Y; out=$(mk_memory_merge "$inc" "$m" "$b"); assert_contains "$out" "memory_added=0"; assert_no_file "$m/promo/y.2.incoming.md"
                          out=$(mk_resolve_incoming "$r" .claude/memory/promo/x.2.incoming.md) || fail "resolve refused x.2.incoming.md"
                          assert_no_file "$m/promo/x.2.incoming.md"; assert_contains "$out" "/resolved/.claude/memory/promo/x.2.incoming.md"; }
+
+# move-memory: moves one memory into an area (archive/ included); never overwrites, touches no index.
+_mv_setup() { _mem_setup; _mf "$m/promo/a.md" A; _mf "$m/promo/INDEX.md" "- [a](a.md)"; _mf "$m/wiz/INDEX.md" "# wiz"; _mf "$m/MEMORY.md" M; }
+_mv_snap() { ( cd "$1" && find . | LC_ALL=C sort && find . -type f | LC_ALL=C sort | while IFS= read -r f; do cat -- "$f"; done ) | cksum; }
+test_move_memory_into_area() { _mv_setup
+                         out=$(mk_memory_move "$m" promo/a.md wiz) || fail "move failed"; assert_eq "moved	wiz/a.md" "$out"
+                         assert_no_file "$m/promo/a.md"; assert_eq A "$(cat "$m/wiz/a.md")"
+                         assert_eq "- [a](a.md)" "$(cat "$m/promo/INDEX.md")"; assert_eq "# wiz" "$(cat "$m/wiz/INDEX.md")"; assert_eq M "$(cat "$m/MEMORY.md")"; }
+test_move_memory_makes_archive() { _mv_setup; assert_no_file "$m/archive"
+                         out=$(mk_memory_move "$m" promo/a.md archive) || fail "move failed"; assert_eq "moved	archive/a.md" "$out"
+                         assert_eq A "$(cat "$m/archive/a.md")"; assert_no_file "$m/promo/a.md"; assert_no_file "$m/archive/INDEX.md"; }
+test_move_memory_from_top_and_unsorted() { _mv_setup; _mf "$m/unsorted/u.md" U; _mf "$m/top.md" T
+                         assert_eq "moved	wiz/u.md" "$(mk_memory_move "$m" unsorted/u.md wiz)"; assert_eq "moved	wiz/top.md" "$(mk_memory_move "$m" ./top.md wiz)"
+                         assert_eq U "$(cat "$m/wiz/u.md")"; assert_eq T "$(cat "$m/wiz/top.md")"; assert_no_file "$m/unsorted/u.md"; assert_no_file "$m/top.md"; }
+test_move_memory_spaces() { _mem_setup; _mf "$m/my area/my note.md" N
+                         out=$(mk_memory_move "$m" "my area/my note.md" "other area") || fail "move failed"; assert_eq "moved	other area/my note.md" "$out"
+                         assert_eq N "$(cat "$m/other area/my note.md")"; assert_no_file "$m/my area/my note.md"; }
+test_move_memory_target_exists() { _mv_setup; _mf "$m/wiz/a.md" OTHER
+                         assert_exit 1 mk_memory_move "$m" promo/a.md wiz; assert_eq A "$(cat "$m/promo/a.md")"; assert_eq OTHER "$(cat "$m/wiz/a.md")"
+                         ln -s "$FX/nowhere" "$m/wiz/b.md"; _mf "$m/promo/b.md" B; assert_exit 1 mk_memory_move "$m" promo/b.md wiz; assert_eq B "$(cat "$m/promo/b.md")"; }
+test_move_memory_target_exists_other_case() { _mv_setup; _mf "$m/wiz/A.md" UPPER
+                         if [ -e "$m/wiz/a.md" ]; then
+                           assert_exit 1 mk_memory_move "$m" promo/a.md wiz; assert_eq A "$(cat "$m/promo/a.md")"
+                         else
+                           mk_memory_move "$m" promo/a.md wiz >/dev/null || fail "move failed on a case-sensitive file system"; assert_eq A "$(cat "$m/wiz/a.md")"
+                         fi
+                         assert_eq UPPER "$(cat "$m/wiz/A.md")"; }
+test_move_memory_refusals_move_nothing() { _mv_setup; _mf "$m/map.md" P; _mf "$m/.memkit-id" X; _mf "$m/promo/a.incoming.md" I; _mf "$m/promo/a.2.incoming.md" J
+                         mkdir -p "$m/promo/dir.md"; ln -s "$m/promo/a.md" "$m/promo/link.md"; _mf "$FX/outside.md" O
+                         before=$(_mv_snap "$m")
+                         assert_exit 2 mk_memory_move "$m" promo/none.md wiz; assert_exit 2 mk_memory_move "$m" promo/dir.md wiz; assert_exit 2 mk_memory_move "$m" promo/link.md wiz
+                         assert_exit 2 mk_memory_move "$m" ../outside.md wiz; assert_exit 2 mk_memory_move "$m" promo/../promo/a.md wiz
+                         assert_exit 2 mk_memory_move "$m" MEMORY.md wiz; assert_exit 2 mk_memory_move "$m" map.md wiz; assert_exit 2 mk_memory_move "$m" promo/INDEX.md wiz
+                         assert_exit 2 mk_memory_move "$m" .memkit-id wiz; assert_exit 2 mk_memory_move "$m" promo/a.incoming.md wiz; assert_exit 2 mk_memory_move "$m" promo/a.2.incoming.md wiz
+                         assert_exit 2 mk_memory_move "$m" promo/a.md ""; assert_exit 2 mk_memory_move "$m" promo/a.md wiz/sub; assert_exit 2 mk_memory_move "$m" promo/a.md ..
+                         assert_exit 2 mk_memory_move "$m" promo/a.md .hid; assert_exit 2 mk_memory_move "$m" promo/a.md promo
+                         assert_exit 2 mk_memory_move "$m" promo/a.md; assert_exit 2 mk_memory_move; assert_exit 2 mk_memory_move "$FX/nope" promo/a.md wiz
+                         assert_eq "$before" "$(_mv_snap "$m")"; assert_file "$FX/outside.md"; assert_no_file "$m/.hid"; assert_no_file "$m/wiz/sub"; }
+test_move_memory_through_symlink() { _mem_setup; mkdir -p "$r/.claude"; _mf "$FX/real/promo/a.md" A; ln -s "$FX/real" "$m"
+                         out=$(mk_memory_move "$m" promo/a.md archive) || fail "move failed"; assert_eq "moved	archive/a.md" "$out"
+                         assert_eq A "$(cat "$FX/real/archive/a.md")"; assert_no_file "$FX/real/promo/a.md"; [ -L "$m" ] || fail "memory folder link replaced"; }
+test_move_memory_cli() { _mv_setup
+                         out=$(bash "$ROOT/scripts/memkit.sh" move-memory "$m" promo/a.md archive) || fail "cli move failed"; assert_eq "moved	archive/a.md" "$out"
+                         assert_exit 2 bash "$ROOT/scripts/memkit.sh" move-memory "$m" archive/a.md archive; assert_file "$m/archive/a.md"; }
