@@ -188,7 +188,7 @@ Sessions started in a subfolder that is not a git repo get no pointer and keep u
 
 - a project id (also stored in the memory folder, so it travels) — used to check that a pack belongs to this project;
 - the hidden chat folders known to belong to this project on this device, each with its group (its path relative to the project root);
-- the old hidden memory folders that have already been sorted into the project memory.
+- which old memory files, in which hidden folders, have already been sorted into the project memory. This is tracked per file, not per folder: on a device where Claude Code is not using the project memory folder (5.8), new memories keep arriving in a hidden folder that was already handled, and they must still be picked up.
 
 It exists because chats that arrive by import keep the other device's path stamps, so stamps alone cannot say they belong here.
 
@@ -200,7 +200,7 @@ The plugin is called `memkit` and gives four user-run commands. Each is a skill 
 
 1. Work out the project root and its child repos.
 2. If `.claude/memory/map.md` does not exist yet: scan the project (folders, file types), read existing memories from the hidden folders that belong to this project, and propose a `map.md`. The user edits or approves.
-3. Sort in old memories. This runs whenever this device has a hidden memory folder for the project that the per-device record does not list as done — whether or not `map.md` already existed. Old memories are **copied** into the areas, never moved; the hidden folder stays untouched as the backup and is then listed as done. A memory whose file name already exists in the project memory is handled by the import rule for same-name files (below). If the old memories do not fit the existing map, Claude proposes map changes first.
+3. Sort in old memories. This runs whenever this device has old memory files for the project that the per-device record does not list as done — whether or not `map.md` already existed. Old memories are **copied** into the areas, never moved; the hidden folder stays untouched as the backup, and each file is listed as done once handled (including one the user chooses not to bring in). A memory whose file name already exists in the project memory is handled by the import rule for same-name files (below). If the old memories do not fit the existing map, Claude proposes map changes first.
 4. If `CLAUDE.md` is long, propose a shorter one and show where each moved part would go (an area's "Always for this area" section). Change it only when the user approves the diff. `CLAUDE.md` files inside child repos are not changed.
 5. Write the pointers and git exclude lines for this device (5.4), and the per-device record (5.4a).
 6. Report what was done.
@@ -235,7 +235,7 @@ Apart from review, Claude fixes a memory on the spot when it uses one and finds 
    - if it has one, back it up first, then go file by file. **A memory's file name is its identity, wherever it sits**: look for the same file name in every area and in `archive/`.
      - Not found anywhere: copy it in, into the area it came from.
      - Found with the same content: skip. Its local place wins, so a memory archived or moved to another area here stays archived or moved.
-     - Found with different content: keep the local one and place the incoming one beside it as `<name>.incoming.md`. Claude then proposes a merge for each such pair, using the `modified` times to say which is newer; the user approves.
+     - Found with different content: keep the local one and place the incoming one beside it as `<name>.incoming.md`. Claude then proposes a merge for each such pair, using the `modified` times to say which is newer; the user approves. After the merge the set-aside copy is moved into the backups folder. It is not deleted.
    - indexes and `map.md` are merged by Claude and shown to the user, not copied over.
    This rule is what makes repeated trips in both directions safe without keeping a record of the last transfer. Nothing is ever deleted (retired memories go to `archive/`), so an archived memory cannot come back as "new".
 3. `CLAUDE.md`: if missing, unpack it; if present and different, show the diff and ask.
