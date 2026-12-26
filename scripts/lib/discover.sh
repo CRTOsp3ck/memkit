@@ -65,6 +65,7 @@ mk_discover() {
 
 # mk_hidden_memory <root>: "todo|done<TAB>hidden-folder<TAB>count".
 mk_hidden_memory() {
+  [ $# -eq 1 ] || { echo "usage: memkit.sh hidden-memory <root>" >&2; return 2; }
   local root="$1" proj group folder n state
   proj=$(mk_projects_dir)
   while IFS="$MK_TAB" read -r group folder; do

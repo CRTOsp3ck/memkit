@@ -11,6 +11,7 @@ mk_record_file() {
 
 # mk_record_add <root> <kind> <field> [field]: appends the line unless already there.
 mk_record_add() {
+  [ $# -ge 3 ] || { echo "usage: memkit.sh record-add <root> <kind> <field> [field]" >&2; return 2; }
   local root="$1" kind="$2" line f file
   shift 2
   line="$kind"
@@ -18,7 +19,7 @@ mk_record_add() {
     line="$line$MK_TAB$f"
   done
   file=$(mk_record_file "$root")
-  if ! mkdir -p "${root%/}/.claude" 2>/dev/null; then
+  if [ ! -d "${root%/}" ] || ! mkdir -p "${root%/}/.claude" 2>/dev/null; then
     echo "memkit: cannot write the record for $root (no .claude folder); skipped" >&2
     return 0
   fi
@@ -30,6 +31,7 @@ mk_record_add() {
 
 # mk_record_list <root> <kind>: fields of every line of that kind (tab-separated).
 mk_record_list() {
+  [ $# -eq 2 ] || { echo "usage: memkit.sh record-list <root> <kind>" >&2; return 2; }
   local file
   file=$(mk_record_file "$1")
   [ -f "$file" ] || return 0
@@ -39,6 +41,7 @@ mk_record_list() {
 
 # mk_project_id <root>: memory folder id, else the record's id, else a new one.
 mk_project_id() {
+  [ $# -eq 1 ] || { echo "usage: memkit.sh project-id <root>" >&2; return 2; }
   local root="${1%/}" idfile id file tmp
   idfile="$root/.claude/memory/.memkit-id"
   file=$(mk_record_file "$root")
@@ -51,7 +54,9 @@ mk_project_id() {
   if [ -d "$root/.claude/memory" ] && [ ! -f "$idfile" ]; then
     printf '%s\n' "$id" > "$idfile"
   fi
-  if [ "$(mk_record_list "$root" id)" != "$id" ] && mkdir -p "$root/.claude" 2>/dev/null; then
+  if [ ! -d "$root" ]; then
+    echo "memkit: $root does not exist; project id not recorded" >&2
+  elif [ "$(mk_record_list "$root" id)" != "$id" ] && mkdir -p "$root/.claude" 2>/dev/null; then
     tmp="$file.tmp.$$"
     { [ -f "$file" ] && grep -v -- "^id$MK_TAB" "$file"; printf 'id%s%s\n' "$MK_TAB" "$id"; } > "$tmp"
     mv "$tmp" "$file"
