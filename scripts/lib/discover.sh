@@ -64,20 +64,50 @@ mk_discover() {
   mk_discover_chats "$1"
 }
 
-# mk_hidden_memory <root>: "todo|done<TAB>hidden-folder<TAB>count".
+# _mk_hm_files <hidden-folder-path>: memory file names directly in its memory/ folder, MEMORY.md left out.
+_mk_hm_files() {
+  local f n
+  [ -d "$1/memory" ] || return 0
+  for f in "$1"/memory/*.md; do
+    [ -f "$f" ] || continue
+    n="${f##*/}"
+    [ "$n" = MEMORY.md ] && continue
+    printf '%s\n' "$n"
+  done
+  return 0
+}
+
+# mk_hidden_memory_todo <root> <hidden-folder>: memory file names in that folder not yet recorded as sorted.
+mk_hidden_memory_todo() {
+  [ $# -eq 2 ] || { echo "usage: memkit.sh hidden-memory-todo <root> <hidden-folder>" >&2; return 2; }
+  local root sorted n
+  root=$(mk_abs_path "$1")
+  sorted=$(mk_record_list "$root" sorted)
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    printf '%s\n' "$sorted" | grep -Fxq -- "$2$MK_TAB$n" || printf '%s\n' "$n"
+  done <<EOF2
+$(_mk_hm_files "$(mk_projects_dir)/$2")
+EOF2
+  return 0
+}
+
+# mk_hidden_memory <root>: "todo<TAB>hidden-folder<TAB>files-not-yet-sorted" or "done<TAB>hidden-folder<TAB>all-files".
 mk_hidden_memory() {
   [ $# -eq 1 ] || { echo "usage: memkit.sh hidden-memory <root>" >&2; return 2; }
-  local root="$1" proj group folder n state
+  local root="$1" proj group folder total n
   root=$(mk_abs_path "$root")
   proj=$(mk_projects_dir)
   while IFS="$MK_TAB" read -r group folder; do
     [ -n "$folder" ] || continue
-    [ -d "$proj/$folder/memory" ] || continue
-    n=$(find "$proj/$folder/memory" -type f -name '*.md' | wc -l | tr -d ' ')
-    [ "$n" -gt 0 ] || continue
-    state=todo
-    mk_record_list "$root" sorted | grep -Fxq -- "$folder" && state=done
-    printf '%s\t%s\t%s\n' "$state" "$folder" "$n"
+    total=$(_mk_hm_files "$proj/$folder" | wc -l | tr -d ' ')
+    [ "$total" -gt 0 ] || continue
+    n=$(mk_hidden_memory_todo "$root" "$folder" | wc -l | tr -d ' ')
+    if [ "$n" -gt 0 ]; then
+      printf 'todo\t%s\t%s\n' "$folder" "$n"
+    else
+      printf 'done\t%s\t%s\n' "$folder" "$total"
+    fi
   done <<EOF2
 $(mk_discover_chats "$root")
 EOF2

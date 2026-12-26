@@ -10,6 +10,8 @@ allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" *)
 
 This sets up the project's memory in `<root>/.claude/memory/`, filed by area, copies old memories into it, and points Claude Code on this device at it. Follow the steps in order. Where a step says **STOP**, end your turn and wait for the user's answer.
 
+Tell the user at the start: Claude Code will ask them to allow reading the old memory files and writing the settings files. Those prompts are expected.
+
 ## Names used below
 
 - `<root>`: the project root (step 1), as an absolute path with no trailing slash.
@@ -21,7 +23,7 @@ This sets up the project's memory in `<root>/.claude/memory/`, filed by area, co
 ## Rules for the whole run
 
 - Run every script command exactly as written here, one command per Bash call: no `cd`, no pipes, no `&&`. Always quote paths.
-- Inside `<memory>`, use only the script and the Read, Write and Edit tools. No other shell commands there (`ls`, `cat`, `cp`, `mkdir`), except the one `rm` in step 4.
+- Inside `<memory>`, use only the script and the Read, Write and Edit tools. No other shell commands there (`ls`, `cat`, `cp`, `mkdir`, `rm`).
 - If a script command is refused, stop and tell the user to start a new Claude session at `<root>` and run `/memkit:setup` there.
 - Edit JSON only with Read then Edit (or Write when the file does not exist). Never replace a `settings.local.json`: add the key and keep every other key as it was. If a file is not valid JSON, do not touch it; tell the user.
 
@@ -32,7 +34,7 @@ This sets up the project's memory in `<root>/.claude/memory/`, filed by area, co
 - create, change or delete any `.gitignore`;
 - change the root `CLAUDE.md` without a diff the user has approved;
 - change `<config>/settings.json` or any other user setting;
-- delete a memory, except an `.incoming.md` copy after its merge is approved (step 4).
+- delete any file. A set-aside `.incoming.md` copy is moved away with `resolve-incoming` (step 4), never deleted.
 
 ## 1. Project root and child repos
 
@@ -56,7 +58,7 @@ This sets up the project's memory in `<root>/.claude/memory/`, filed by area, co
 ## 3. The map (only if step 2.2 ran `init-memory`)
 
 1. Scan the project with the Glob tool: the folders at the top two levels, and a rough count of files per file extension. Skip `.git`, `node_modules` and `.claude`.
-2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" hidden-memory "<root>"`. Each row is `todo` or `done`, a tab, a hidden folder name, a tab, a file count. For each row, read that folder's old memories: its `MEMORY.md` index, and the `name` and `description` in each file's frontmatter.
+2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" hidden-memory "<root>"`. Each row is `todo` or `done`, a tab, a hidden folder name, a tab, a count (for `todo`, the memories not yet sorted in). For each row, read that folder's old memories: its `MEMORY.md` index, and the `name` and `description` in each file's frontmatter.
 3. Read `${CLAUDE_PLUGIN_ROOT}/templates/map.md`. Draft the project's `map.md` from it: keep every section, keep the `working-rules` row, and add one row per proposed area. Base areas on the scan and on the old memories, so every old memory has an area. Area names are lower case with hyphens, never `unsorted` or `archive`.
 4. Show the user the whole draft.
 
@@ -66,24 +68,26 @@ This sets up the project's memory in `<root>/.claude/memory/`, filed by area, co
 
 ## 4. Sort in old memories
 
-1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" hidden-memory "<root>"`. Only `todo` rows are sorted in. If there are none, go to step 5.
-2. Read `<memory>/map.md`. For each old memory in each `todo` folder (skip that folder's `MEMORY.md`), Read it and decide:
+This step runs on every setup run, whether or not the map is new, and handles only memories not yet sorted in on this device.
+
+1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" hidden-memory "<root>"`. If no row is `todo`, go to step 5.
+2. For each `todo` row, with `<hidden>` its folder name, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" hidden-memory-todo "<root>" "<hidden>"`. It prints the file names still to handle, one per line. Work only on those files.
+3. Read `<memory>/map.md`. Read each of those files in `<projects>/<hidden>/memory/` and decide:
    - its area, from the map;
    - whether it is about a dated event that will go stale (a cutover, an outage, a site being offline, a deadline), and if so its review date (the date it should be checked again).
-3. If any memory fits no area, propose map changes (a new area, or a wider description for one), or `unsorted` for it. If any dated memory has no clear review date, ask for it. Put all of this in one message.
+4. If any memory fits no area, propose map changes (a new area, or a wider description for one), or `unsorted` for it. If any dated memory has no clear review date, ask for it. Put all of this in one message, and say the user may also leave any memory out.
 
-> **STOP** (only if step 4.3 asked something). Wait for the answers. Apply approved map changes with Edit on `<memory>/map.md`, and for each new area run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" add-area "<memory>" "<area>" "<what belongs, in one line>"`.
+> **STOP** (only if step 4.4 asked something). Wait for the answers. Apply approved map changes with Edit on `<memory>/map.md`, and for each new area run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" add-area "<memory>" "<area>" "<what belongs, in one line>"`.
 
-4. For each old memory `<name>.md`, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" "<name>.md"`. It prints the path of every file with that name, relative to `<memory>`.
-   - **Nothing printed:** copy it (never move it):
-     1. Write the old file's full content, unchanged, to `<memory>/<area>/<name>.md`.
-     2. For a dated memory, add `**Review by:** YYYY-MM-DD` as its own line at the end of the copy's body. Never in the frontmatter, never in the hidden original.
-     3. Add an index line to `<memory>/<area>/INDEX.md`, unless a line with `](<name>.md)` is there already. If the file has no `## Memories` heading, add one at the end first. The line goes under it: `- [<name from the frontmatter>](<name>.md) — <description from the frontmatter>`.
-   - **A path printed:** Read that file. Same content: skip the old memory. Different: leave the local file as it is and Write the old content beside it, in the same folder, as `<name>.incoming.md`. No index line. If more than one path is printed, write it in the folder of the area the map gives, and list every path when you propose the merge.
-5. When every memory of a folder is copied or set aside, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" mark-sorted "<root>" "<hidden>"`, where `<hidden>` is the folder name from its `hidden-memory` row.
+5. Handle each file `<name>.md` in turn:
+   1. If the user chose to leave it out, do not copy it.
+   2. Otherwise run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" "<name>.md"`. It prints the path of every file with that name, relative to `<memory>`.
+      - **Nothing printed:** copy it (never move it). Write the old file's full content, unchanged, to `<memory>/<area>/<name>.md`. For a dated memory, add `**Review by:** YYYY-MM-DD` as its own line at the end of the copy's body: never in the frontmatter, never in the hidden original. Then add this line under the `## Memories` heading of `<memory>/<area>/INDEX.md` (add the heading at the end if it is missing; skip the line if `](<name>.md)` is there already): `- [<name from the frontmatter>](<name>.md) — <description from the frontmatter>`.
+      - **A path printed:** Read that file. If the content is the same, do not copy. If it differs, leave the local file as it is and Write the old content beside it, in the same folder, as `<name>.incoming.md`, with no index line. If more than one path is printed, write it in the folder of the area the map gives, and list every path when you propose the merge.
+   3. Then run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" mark-sorted "<root>" "<hidden>" "<name>.md"`. Do this for every file, also one left out or not copied, so it is not offered again. Tell the user which ones were left out.
 6. For each `.incoming.md` you wrote: show both versions, say which `modified` time in the frontmatter is newer, and propose one merged text.
 
-> **STOP** (only if step 4.6 has merges). For each merge the user approves, Edit the local file to the merged text, then remove the `.incoming.md` copy (`rm -- "<path>"`; the original stays in the hidden folder). Leave the ones they do not approve as they are; `/memkit:review` lists them later.
+> **STOP** (only if step 4.6 has merges). For each merge the user approves, Edit the local file to the merged text, then run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" resolve-incoming "<root>" "<path of the .incoming.md file>"`. It moves the copy into `<root>/.claude/memkit-backups/` and prints where. Leave the ones the user does not approve as they are; `/memkit:review` lists them later.
 
 ## 5. Root CLAUDE.md
 

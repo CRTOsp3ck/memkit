@@ -126,3 +126,39 @@ test_merge_area_map_md_is_a_memory() { _mem_setup; _mf "$m/map.md" ROOTMAP; _mf 
 test_merge_into_nothing_copies_whole_folder() { _mem_setup; _mf "$inc/promo/a.md" P; _mf "$inc/wiz/a.md" W
                          out=$(mk_memory_merge "$inc" "$m" "$b" 2>"$FX/err"); assert_contains "$out" "memory_added=2"; assert_contains "$out" "memory_incoming=0"; assert_contains "$out" "memory_ambiguous=0"
                          assert_eq P "$(cat "$m/promo/a.md")"; assert_eq W "$(cat "$m/wiz/a.md")"; assert_eq "" "$(cat "$FX/err")"; }
+
+# Area INDEX.md layout, and drift with that layout.
+_index_want() { printf '# %s\n\n## Always for this area\n\n## Memories\n\n' "$1" > "$FX/want.$1"; cmp -s -- "$FX/want.$1" "$2" || fail "INDEX.md layout differs: $2"; }
+test_index_layout_init_and_add_area() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; mk_init_memory "$r"; mk_add_area "$m" shaders "shader code"
+                         _index_want working-rules "$m/working-rules/INDEX.md"; _index_want unsorted "$m/unsorted/INDEX.md"; _index_want shaders "$m/shaders/INDEX.md"; }
+test_drift_clean_with_index_headings() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; mk_init_memory "$r"; mk_add_area "$m" shaders "shader code"
+                         _mf "$m/shaders/glow.md" $'---\nname: glow\n---\nbody'; echo "- [glow](glow.md) — how glow builds" >> "$m/shaders/INDEX.md"
+                         _mf "$m/working-rules/style.md" body; echo "- [style](style.md) — style" >> "$m/working-rules/INDEX.md"
+                         assert_eq "" "$(mk_check_drift "$m")"
+                         _mf "$m/shaders/lost.md" body; assert_eq "no-index-line	shaders/lost.md" "$(mk_check_drift "$m")"; }
+
+# resolve-incoming: a set-aside copy is moved into the backups folder, never deleted.
+test_resolve_incoming_relative() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; _mf "$m/promo/a.incoming.md" INC
+                         out=$(mk_resolve_incoming "$r" .claude/memory/promo/a.incoming.md) || fail "resolve failed"
+                         assert_no_file "$m/promo/a.incoming.md"; dest="${out#moved	}"
+                         assert_eq "moved	$dest" "$out"; assert_eq INC "$(cat "$dest")"
+                         case "$dest" in "$r/.claude/memkit-backups/"[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]"/resolved/.claude/memory/promo/a.incoming.md") ;;
+                           *) fail "unexpected destination: $dest" ;; esac; }
+test_resolve_incoming_absolute_and_plain_incoming() { fx_new; r=$(fx_project "my p"); _mf "$r/CLAUDE.md.incoming" C
+                         out=$(mk_resolve_incoming "$r" "$r/CLAUDE.md.incoming") || fail "resolve failed"
+                         assert_no_file "$r/CLAUDE.md.incoming"; assert_contains "$out" "/resolved/CLAUDE.md.incoming"; assert_eq C "$(cat "${out#moved	}")"; }
+test_resolve_incoming_never_overwrites() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; i=0
+                         while [ $i -lt 5 ]; do
+                           i=$((i + 1)); s1=$(date +%Y%m%d-%H%M%S); clash="$r/.claude/memkit-backups/$s1/resolved/.claude/memory/promo/a.incoming.md"
+                           _mf "$clash" OLD; _mf "$m/promo/a.incoming.md" NEW
+                           out=$(mk_resolve_incoming "$r" .claude/memory/promo/a.incoming.md) || fail "resolve failed"
+                           [ "$(date +%Y%m%d-%H%M%S)" = "$s1" ] && break
+                         done
+                         assert_eq OLD "$(cat "$clash")"; assert_eq "moved	$clash.1" "$out"; assert_eq NEW "$(cat "$clash.1")"; }
+test_resolve_incoming_refuses() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; _mf "$m/promo/a.md" A; _mf "$FX/out.incoming.md" O; _mf "$m/promo/b.incoming.md" B
+                         assert_exit 2 mk_resolve_incoming "$r" .claude/memory/promo/a.md; assert_file "$m/promo/a.md"
+                         assert_exit 2 mk_resolve_incoming "$r" "$FX/out.incoming.md"; assert_file "$FX/out.incoming.md"
+                         assert_exit 2 mk_resolve_incoming "$r" "../out.incoming.md"; assert_exit 2 mk_resolve_incoming "$r" "$r/../out.incoming.md"
+                         assert_exit 2 mk_resolve_incoming "$r" .claude/memory/promo/none.incoming.md
+                         assert_exit 2 mk_resolve_incoming "$FX/nope" x.incoming.md; assert_exit 2 mk_resolve_incoming "$r"
+                         assert_file "$m/promo/b.incoming.md"; assert_file "$FX/out.incoming.md"; assert_no_file "$r/.claude/memkit-backups"; }

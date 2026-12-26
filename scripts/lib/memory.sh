@@ -33,7 +33,7 @@ EOF2
 
 # _mk_mem_index_text <area>: the starting text of an area's INDEX.md.
 _mk_mem_index_text() {
-  printf '# %s\n\n## Always for this area\n' "$1"
+  printf '# %s\n\n## Always for this area\n\n## Memories\n\n' "$1"
 }
 
 # mk_init_memory <root>: makes the memory skeleton; anything already there stays as it is.
@@ -279,4 +279,35 @@ EOF2
 $(find -H "$mem" -type f -name '*.incoming.md' | sort)
 EOF2
   return 0
+}
+
+# mk_resolve_incoming <root> <path>: moves a set-aside copy (*.incoming.md or *.incoming) inside <root>
+# to <root>/.claude/memkit-backups/<stamp>/resolved/<same relative path>. Never deletes, never overwrites.
+mk_resolve_incoming() {
+  [ $# -eq 2 ] || { echo "usage: memkit.sh resolve-incoming <root> <path>" >&2; return 2; }
+  local root rel name dest n
+  root=$(mk_abs_path "${1%/}")
+  [ -d "$root" ] || { echo "memkit: not a folder: $root" >&2; return 2; }
+  case "$2" in
+    /*|[A-Za-z]:*) rel=$(mk_rel_path "$root" "$2") || { echo "memkit: not inside $root: $2" >&2; return 2; } ;;
+    *) rel="${2#./}" ;;
+  esac
+  case "/$rel/" in
+    //|/./|*/../*) echo "memkit: not a file inside $root: $2" >&2; return 2 ;;
+  esac
+  name="${rel##*/}"
+  case "$name" in
+    ?*.incoming.md|?*.incoming) ;;
+    *) echo "memkit: not a set-aside copy (*.incoming.md or *.incoming): $2" >&2; return 2 ;;
+  esac
+  [ -f "$root/$rel" ] || { echo "memkit: no such file: $root/$rel" >&2; return 2; }
+  dest="$root/.claude/memkit-backups/$(date +%Y%m%d-%H%M%S)/resolved/$rel"
+  if [ -e "$dest" ] || [ -L "$dest" ]; then
+    n=1
+    while [ -e "$dest.$n" ] || [ -L "$dest.$n" ]; do n=$((n + 1)); done
+    dest="$dest.$n"
+  fi
+  mkdir -p -- "$(dirname "$dest")" || return 1
+  mv -- "$root/$rel" "$dest" || { echo "memkit: could not move $root/$rel" >&2; return 1; }
+  printf 'moved\t%s\n' "$dest"
 }

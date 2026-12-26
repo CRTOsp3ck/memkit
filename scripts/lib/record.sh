@@ -1,7 +1,7 @@
 # Per-device record: <root>/.claude/memkit.local, tab-separated lines.
 #   id<TAB><project-id>
 #   chats<TAB><group><TAB><hidden-folder>
-#   sorted<TAB><hidden-folder>
+#   sorted<TAB><hidden-folder><TAB><memory-file-name>   (a line without the file name is ignored)
 
 MK_TAB=$'\t'
 
@@ -64,8 +64,28 @@ mk_project_id() {
   printf '%s\n' "$id"
 }
 
-# mk_mark_sorted <root> <hidden-folder>: CLI "mark-sorted".
+# mk_mark_sorted <root> <hidden-folder> [file-name ...]: CLI "mark-sorted". Records each named memory
+# file of that hidden folder as sorted; with no names, every memory file now in the folder.
 mk_mark_sorted() {
-  [ $# -eq 2 ] || { echo "usage: memkit.sh mark-sorted <root> <hidden-folder>" >&2; return 2; }
-  mk_record_add "$1" sorted "$2"
+  [ $# -ge 2 ] || { echo "usage: memkit.sh mark-sorted <root> <hidden-folder> [file-name ...]" >&2; return 2; }
+  local root folder="$2" n
+  root=$(mk_abs_path "$1")
+  shift 2
+  for n in "$@"; do
+    case "$n" in
+      ""|*/*|*"$MK_TAB"*) echo "memkit: not a plain file name: $n" >&2; return 2 ;;
+    esac
+  done
+  if [ $# -eq 0 ]; then
+    while IFS= read -r n; do
+      [ -n "$n" ] || continue
+      mk_record_add "$root" sorted "$folder" "$n" || return 1
+    done <<EOF2
+$(_mk_hm_files "$(mk_projects_dir)/$folder")
+EOF2
+    return 0
+  fi
+  for n in "$@"; do
+    mk_record_add "$root" sorted "$folder" "$n" || return 1
+  done
 }
