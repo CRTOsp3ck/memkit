@@ -46,3 +46,20 @@ fx_memory() {
   printf -- '---\nname: %s\ndescription: %s\n---\n%s\n' "$3" "$3" "${4:-Body of $3}" > "$dir/$3.md"
   printf -- '- [%s](%s.md)\n' "$3" "$3" >> "$dir/INDEX.md"
 }
+
+# Source helpers: build a project in its own fake home, export it, keep the pack.
+# The keep folder lives under $MK_RUN_TMP, so fx_new does not remove it and run.sh does.
+_src_build() {
+  fx_new; local r k s1
+  r=$(fx_project ws repo); fx_chat "$r" s1; fx_side "$r" s1; fx_chat "$r/repo" s2
+  fx_memory "$r" promo recon; echo "# notes" > "$r/CLAUDE.md"
+  s1="$(mk_projects_dir)/$(mk_slug "$r")/s1.jsonl"
+  [ -z "$1" ] || touch -t "$1" "$s1"
+  k=$(mktemp -d "$MK_RUN_TMP/keep.XXXXXX")
+  PACK=$(mk_export "$r" --out "$k" 2>/dev/null | sed -n 's/^pack=//p')
+  SRC_S1_COPY="$k/s1.copy"; cp -p "$s1" "$SRC_S1_COPY"
+}
+src() { _src_build ""; }
+src_with_old_chat() { _src_build 202001010000; }
+src_empty() { fx_new; local r k; r=$(fx_project bare); k=$(mktemp -d "$MK_RUN_TMP/keep.XXXXXX")
+              PACK=$(mk_export "$r" --out "$k" 2>/dev/null | sed -n 's/^pack=//p'); }

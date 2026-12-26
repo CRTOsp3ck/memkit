@@ -1,20 +1,3 @@
-# Source helpers: build a project in its own fake home, export it, keep the pack.
-# The keep folder lives under $MK_RUN_TMP, so fx_new does not remove it and run.sh does.
-_src_build() {
-  fx_new; local r k s1
-  r=$(fx_project ws repo); fx_chat "$r" s1; fx_side "$r" s1; fx_chat "$r/repo" s2
-  fx_memory "$r" promo recon; echo "# notes" > "$r/CLAUDE.md"
-  s1="$(mk_projects_dir)/$(mk_slug "$r")/s1.jsonl"
-  [ -z "$1" ] || touch -t "$1" "$s1"
-  k=$(mktemp -d "$MK_RUN_TMP/keep.XXXXXX")
-  PACK=$(mk_export "$r" --out "$k" 2>/dev/null | sed -n 's/^pack=//p')
-  SRC_S1_COPY="$k/s1.copy"; cp -p "$s1" "$SRC_S1_COPY"
-}
-src() { _src_build ""; }
-src_with_old_chat() { _src_build 202001010000; }
-src_empty() { fx_new; local r k; r=$(fx_project bare); k=$(mktemp -d "$MK_RUN_TMP/keep.XXXXXX")
-              PACK=$(mk_export "$r" --out "$k" 2>/dev/null | sed -n 's/^pack=//p'); }
-
 test_import_roundtrip_new_path() { src; p=$PACK; fx_new; r=$(fx_project other/place/ws repo); fx_chat "$r" live
                          out=$(mk_import "$p" "$r" --session-id live); d="$(mk_projects_dir)/$(mk_slug "$r")"
                          assert_contains "$out" "chats_added=2"; assert_file "$d/s1.jsonl"; assert_file "$d/s1/subagents/a.jsonl"
