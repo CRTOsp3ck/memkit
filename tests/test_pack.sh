@@ -60,3 +60,13 @@ test_export_skips_memory_symlinks() { fx_new; r=$(fx_project ws); fx_chat "$r" s
                          p=$(echo "$out" | sed -n 's/^pack=//p'); case "$(tar -tzf "$p")" in *link.md*) fail "symlink packed" ;; esac
                          fx_new; r2=$(fx_project ws2); fx_chat "$r2" live
                          assert_exit 0 mk_import "$p" "$r2" --session-id live --other-project-ok; }
+test_export_out_tilde_goes_to_home() { fx_new; r=$(fx_project ws); fx_chat "$r" s1
+                         out=$(cd "$r" && mk_export "$r" --out '~/x' 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         assert_eq "$HOME/x" "$(dirname "$p")"; assert_file "$p"
+                         assert_no_file "$r/~"; assert_eq "" "$(find "$FX" -name '~')"
+                         out=$(cd "$r" && mk_export "$r" --out '~' 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         assert_eq "$HOME" "$(dirname "$p")"; }
+test_export_relative_out_prints_absolute_pack() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; mkdir -p "$HOME/o"
+                         out=$(cd "$HOME" && mk_export "$r" --out o 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         case "$p" in /*) ;; *) fail "pack path not absolute: $p" ;; esac
+                         assert_eq "$(cd "$HOME/o" && pwd)" "$(dirname "$p")"; assert_file "$p"; }

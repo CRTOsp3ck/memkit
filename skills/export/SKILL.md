@@ -33,8 +33,19 @@ This makes one pack file (`.tar.gz`) holding the project's memory folder, the ro
 
 The arguments given to this command (they may be empty): "$ARGUMENTS".
 
-- Pass on only `--since YYYY-MM-DD` and `--out <dir>`, each value in quotes. For `--out`, a relative folder is taken from `<root>`; make it absolute.
+- Pass on only `--since YYYY-MM-DD` and `--out <dir>`, each value in quotes.
 - Anything else in the arguments is the user's own words, not an option: read it as part of their request (see step 3).
+
+The folder the pack goes in:
+
+- no `--out`: the folder above `<root>`;
+- `--out` starting with `~`: pass it as given; the script reads `~` as the home folder;
+- a relative `--out`: take it from `<root>` and pass the absolute path;
+- an absolute `--out`: as given.
+
+If that folder is `<root>` or inside it (for a `~` path, that happens only if `<root>` is the home folder or a folder above it), tell the user: the pack is private (account ids and everything pasted into the chats), and a pack inside the project folder can be committed to git or synced by accident. Ask for another folder, or a clear yes to use this one.
+
+> **STOP** (only if the pack folder is `<root>` or inside it). Wait for another folder (check it the same way) or a clear yes.
 
 ## 2. Keep memkit files out of git
 
@@ -54,7 +65,7 @@ Do this step only if the user has said, here or earlier in this conversation, th
 
 Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" export "<root>"`, followed by the options from step 1 and any `--extra` options from step 3.
 
-- **Exit 0:** stdout has `pack=<path>`, one `group=<group>`, a tab, a count line per group, `chats_total=<n>` and `memory_files=<n>`. Any `memkit: chat folder not found` or `memkit: skipped a symbolic link` line on stderr is a thing left out: report it.
+- **Exit 0:** stdout has `pack=<path>`, one `group=<group>`, a tab, a count line per group, `chats_total=<n>` and `memory_files=<n>`. Any `memkit: chat folder not found` or `memkit: skipped a symbolic link` line on stderr is a thing left out: report it. If `pack` turns out to be inside `<root>` and the user did not agree to that in step 1, tell them plainly and ask them to move it out; do not move or delete it yourself.
 - **Exit 2:** an option is wrong (the message says which). Tell the user and stop.
 - **Any other exit:** show the message. No pack was written. Stop.
 

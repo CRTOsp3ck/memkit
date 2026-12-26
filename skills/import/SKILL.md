@@ -19,7 +19,7 @@ Tell the user at the start: Claude Code may ask them to allow reading and writin
 - `<memory>`: `<root>/.claude/memory`.
 - `<projects>`: what `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` prints. Claude Code's hidden chat folders are inside it.
 - `<config>`: the folder that holds `<projects>`. User settings are in `<config>/settings.json`.
-- `<pack>`: the argument given to this command: "$ARGUMENTS". If it is empty, ask the user for the pack's path (**STOP** until they give it). If it is relative, take it from `<start>`. If it starts with `~`, write `$HOME` in place of the `~`, inside the double quotes.
+- `<pack>`: the pack's path: the argument given to this command, "$ARGUMENTS", or the path the user gives in step 1. If it is relative, take it from `<start>`. If it starts with `~`, write `$HOME` in place of the `~`, inside the double quotes.
 
 ## Rules for the whole run
 
@@ -27,7 +27,7 @@ Tell the user at the start: Claude Code may ask them to allow reading and writin
 - Inside `<memory>`, use only the script and the Read, Write and Edit tools. No other shell commands there (`ls`, `cat`, `cp`, `mkdir`, `rm`).
 - Never open, read or print a chat file. You need only the script's output.
 - If a script command is refused, stop and tell the user to start a new Claude session at `<root>` and run `/memkit:import` there.
-- Before changing any file that already exists, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" backup "<root>" "<absolute path of the file>"`. It prints `backup`, a tab, and where the copy is; tell the user. If it fails, do not change the file: stop and tell the user.
+- Before changing any file inside `<root>` that already exists, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" backup "<root>" "<absolute path of the file>"`. It prints `backup`, a tab, and where the copy is; tell the user. If it fails, do not make that one change: tell the user, then carry on with the next step. A failed backup never ends the run. (`<config>/settings.json` is outside `<root>`; step 7 says how to handle it.)
 - Never Write over an existing file in `<memory>`. An existing file there is changed only with Edit, after the user approves.
 - Edit JSON only with Read then Edit (or Write when the file does not exist), keeping every other key as it was. If a file is not valid JSON, do not touch it; tell the user.
 - Each approval covers one change only. A yes to one merge never covers another, and a yes to anything else never covers a settings change.
@@ -38,9 +38,14 @@ Tell the user at the start: Claude Code may ask them to allow reading and writin
 - create, change or delete any `.gitignore`;
 - change `<config>/settings.json` or any other user setting without the user's yes to that one change;
 - upload, send or share the pack, or offer to;
+- write over an existing file in `<memory>`;
 - delete any file. A set-aside copy (`*.incoming.md`, `CLAUDE.md.incoming`) is moved away with `resolve-incoming`, never deleted.
 
 ## 1. Project root and pack
+
+If "$ARGUMENTS" is empty, ask the user for the path of the pack file.
+
+> **STOP.** Wait for the path. Do nothing else until they give it.
 
 1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` to learn `<projects>`. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. It prints one path per line, relative to `<root>`. A line `.` means `<root>` is itself a git repo; every other line is a child repo.
 2. Tell the user: the root, whether it is a git repo, the child repos, and the pack. Ask:
@@ -90,9 +95,18 @@ Take the copies one at a time. For each, find the local file it belongs to:
 - `INDEX.incoming.md`, `MEMORY.incoming.md` or `map.incoming.md` (or the same with `.2`, `.3` and so on before `.incoming.md`): the `INDEX.md`, `MEMORY.md` or `map.md` in the same folder.
 - Any other `<name>.incoming.md` or `<name>.<number>.incoming.md`: run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" "<name>.md"`. It prints the path of every file with that name, relative to `<memory>`. If it prints more than one, list them all and propose the one in the area `map.md` gives. If it prints nothing (the local file was moved or renamed since), propose to keep the copy as the memory: on yes, Write its content to `<name>.md` in the same folder, back up that folder's `INDEX.md` and Edit it to add the memory's line under `## Memories`, then run `resolve-incoming` on the copy as below.
 
-Read both files. Show both versions. For a memory, say which `modified` time in the frontmatter is newer. Propose one merged text (for an index, map or `MEMORY.md`: every line from both, with no line twice).
+Read both files. For a memory: show both versions, say which `modified` time in the frontmatter is newer, and propose one merged text.
 
-> **STOP**, for each copy on its own. Only on the user's yes to this copy: run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" backup "<root>" "<memory>/<path of the local file>"`, then Edit the local file to the merged text, then run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" resolve-incoming "<root>" "<memory>/<path of the set-aside copy>"`. It moves the copy into `<root>/.claude/memkit-backups/` and prints where. If the user says no, leave both files as they are; `/memkit:review` lists them later. Then go to the next copy.
+For an index, the map or `MEMORY.md`, the local file wins: a memory archived or moved here stays archived or moved. Start from the local file as it is and propose only these additions:
+
+- `INDEX.md`, under `## Memories`: add an incoming line only if the file it links to exists in that folder and no local line links to the same file.
+- `INDEX.md`, under `## Always for this area`: these are rules, not memory lines. Keep the local ones; list each incoming line that is not there locally, for the user to choose.
+- `map.md` (rows of the `## Areas` table) and `MEMORY.md` (area lines after `<!-- memkit:areas -->`): one row per area. Add a row only for an area that is in the pack's file and not in the local one (for `MEMORY.md`, only if `<memory>/<area>/INDEX.md` exists). Where both have a row for the same area and the rows differ, show both and ask which to keep; the local one is the default.
+- Everything else in these files stays as it is locally.
+
+Show the user what will be added, and both versions of any row that differs.
+
+> **STOP**, for each copy on its own. Only on the user's yes to this copy: run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" backup "<root>" "<memory>/<path of the local file>"`, then Edit the local file to the merged text (with the user's choices), then run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" resolve-incoming "<root>" "<memory>/<path of the set-aside copy>"`. It moves the copy into `<root>/.claude/memkit-backups/` and prints where. If the user says no, leave both files as they are; `/memkit:review` lists them later. Then go to the next copy.
 
 ## 6. Root CLAUDE.md
 
@@ -107,13 +121,13 @@ Read both files. Show both versions. For a memory, say which `modified` time in 
 
 ## 7. Old chats and the cleanup setting
 
-Only if `cleanup_risk` is above 0. Tell the user how many imported chats (`cleanup_risk`) are older than `cleanup_period` days, and that Claude Code deletes chats older than that when it starts. Offer to raise `cleanupPeriodDays` in `<config>/settings.json` to `3650` (about ten years), or to a number they name (then use theirs below). Read the file and show the exact one-line change:
+Only if `cleanup_risk` is above 0. Tell the user how many imported chats (`cleanup_risk`) are older than `cleanup_period` days, and that Claude Code deletes chats older than that when it starts. Offer to raise `cleanupPeriodDays` in `<config>/settings.json`. Suggest `3650` (about ten years); this is only a suggestion, and the user may give another number (then use theirs below). Read the file and show the exact one-line change:
 
 - the key is there: its line as it is now, then the same line with the new number;
 - the key is not there: the line `"cleanupPeriodDays": 3650` added as the first key (with a comma after it if other keys follow);
 - the file does not exist: a new file `{ "cleanupPeriodDays": 3650 }`.
 
-The `backup` command works only inside the project, so also tell the user the old line (or that there was none), so they can put it back.
+Do not run `backup` on this file (it is outside the project). Instead tell the user the old line (or that there was none), so they can put it back.
 
 > **STOP.** Ask this on its own, never together with another question. Only on yes: make that one change with Read then Edit (Write only if the file does not exist), keeping every other key. On no: tell the user those chats may be deleted by Claude Code once they are older than `cleanup_period` days, and go on.
 
@@ -122,7 +136,7 @@ The `backup` command works only inside the project, so also tell the user the ol
 Compare `pack_claude_version` with `local_claude_version` (dotted numbers, part by part), and `pack_account` with `local_account`.
 
 - Pack version newer than the local one: warn that this device's Claude Code is older than the one that made the pack, so some chats may not reopen until Claude Code is updated here.
-- Both accounts known and different: warn that the pack was made under a different Claude account from the one used here, and chats made under another account may not reopen here. This is a warning only; carry on.
+- Both accounts known and different: tell the user the pack was made under a different Claude account from the one used on this device. memkit has not tested reopening chats across accounts, so they may or may not reopen here. The import itself is not affected. This is a warning only; carry on.
 - `local_claude_version` or `local_account` empty: say plainly that you could not compare the version (or the account), because this device's value could not be read. If a pack value is empty, say the same.
 
 ## 9. Pointers, device record and level

@@ -181,7 +181,16 @@ mk_export() {
     echo "memkit: not a folder: $root" >&2
     return 2
   fi
-  [ -n "$out" ] || out="$(dirname "$root")"
+  # --out: "~" and "~/..." mean the home folder; a relative folder is taken from the current one.
+  case "$out" in
+    "~") out="$HOME" ;;
+    "~/"*) out="$HOME/${out#\~/}" ;;
+  esac
+  case "$out" in
+    "") out="$(dirname "$root")" ;;
+    /*|[A-Za-z]:*) ;;
+    *) out="$(pwd)/${out#./}" ;;
+  esac
   _mk_export_run "$root" "$stage" "$out" "$since" "$extras"
   rc=$?
   rm -rf "$stage"
