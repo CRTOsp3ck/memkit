@@ -25,11 +25,13 @@ Try it for one session only, with no install:
 
     claude --plugin-dir ~/tools/memkit
 
-After an install, start a new session (or run `/reload-plugins`). Type `/memkit:` and the four commands appear.
+After an install, start a new session (or run `/reload-plugins`; the docs say "start a new session, or run `/reload-plugins` in a session that's already open"). Type `/memkit:` and the four commands appear.
 
 ## The commands
 
 Start Claude in the project root, for example `~/work/my-game`.
+
+Claude Code may ask you to allow commands that run `scripts/memkit.sh`, and to allow reading old memory files and writing `.claude/settings.local.json`. These prompts are expected, and each shows the exact command or file.
 
 - `/memkit:setup` sorts the project's old memories into areas and points Claude at them. It asks you to approve the area map, and each change to `CLAUDE.md`. Old memories are copied, not moved. Example: `/memkit:setup`
 - `/memkit:export` packs memory, `CLAUDE.md` and chats into one `.tar.gz` file, by default in the folder above the project. Example: `/memkit:export --since 2026-01-01`
@@ -42,7 +44,7 @@ Moving a project to a second device:
 2. Copy the pack file to the second device yourself (USB stick, cable, your own cloud drive).
 3. Put the project there (for example `git clone`). Start Claude once in its root, then exit.
 4. Install memkit there. Start Claude in the root and run `/memkit:import <pack>`.
-5. Run `/memkit:setup`, then `claude --resume` to open an old chat.
+5. Run `/memkit:setup`. Reopen an old chat with `claude --resume` from the folder it belongs to.
 
 ## What your device allows
 
@@ -56,12 +58,20 @@ Each device lands on the highest level it allows. Setup and import tell you whic
 
 ## Script only
 
-The script needs bash and git. From a copy of this repository:
+The script needs bash (and git, only for the exclude step below). From a copy of this repository:
 
     bash scripts/memkit.sh export ~/work/my-game --out ~/Desktop
     bash scripts/memkit.sh import ~/Desktop/my-game-memkit-20261226-101500.tar.gz ~/work/my-game
 
+Nothing here is kept out of git for you. If the project root is a git repo, run this once before the import (safe to repeat):
+
+    bash scripts/memkit.sh git-exclude ~/work/my-game .claude/memory/ .claude/memkit.local .claude/memkit-backups/ .claude/settings.local.json
+
+Backups can hold older chat copies, so do not skip it.
+
 Import finds the chat folder by name, so Claude must have been started once in the project root on that device. If not, the script says "Start Claude once in <root>, exit, and run the import again." Do that and run it again. If the pack came from a different project, import stops; add `--other-project-ok` only if you mean it.
+
+Import prints `cleanup_period` (the days from your user `settings.json`, 30 if unset) and `cleanup_risk` (how many imported chats are already older than that). Claude Code deletes chats older than that when it starts, so those chats may vanish. If you want to keep them, raise `cleanupPeriodDays` in your user `settings.json` yourself. The script never changes it.
 
 ## Privacy
 
@@ -82,18 +92,19 @@ Moving chats between a work device and a personal one is your call, under your e
 - `.claude/memkit.local`: this device's record (review dates, what has been sorted in).
 - `.claude/memkit-backups/`: copies made before any change, and set-aside copies.
 
-These are kept out of git through `.git/info/exclude`, so nothing is committed or changed for other people. Setup also writes a pointer into `.claude/settings.local.json`, which is excluded the same way.
+The plugin commands keep these out of git for you, through `.git/info/exclude`, so nothing is committed or changed for other people. Setup also writes a pointer into `.claude/settings.local.json`, which is excluded the same way. The script-only commands do not do this; see Script only above.
 
 ## Known limits
 
 - A session started in a sub-folder that is not a git repo gets no pointer and keeps using Claude's own hidden memory. Setup lets you name extra sub-folders to point.
-- Chats that differ on both devices are set aside, not merged. You keep both.
+- Chats that differ on both devices are set aside, not merged. You keep your local copy, and import puts the pack's copy in a folder named like the pack without `.tar.gz`, plus `-conflicts`, next to the pack. That folder holds chat text and sits outside the project: keep it private, and delete it by hand when done.
 - No encryption. See the warning above.
 - Review dates are kept per device, so a memory reviewed on one device may be offered again on another.
 - Memories are matched by file name. Two different memories with one name in different areas count as the same memory when sorting in or merging.
 - Reopening chats under a different Claude account has not been tested.
 - Windows has not been tested yet beyond what the test suite covers on macOS bash 3.2. The Windows trial is not yet recorded.
-- Nothing is ever deleted. Set-aside copies and backups collect in `.claude/memkit-backups/`. Clear them by hand when you wish.
+- Claude Code deletes chats older than `cleanupPeriodDays` (30 by default) when it starts. This can silently remove imported old chats. Import warns you; see Script only.
+- Nothing is ever deleted by memkit. Backups and set-aside memory copies collect in `.claude/memkit-backups/`; set-aside chat copies go in the `-conflicts` folder above. Clear them by hand when you wish.
 
 ## Tests
 
