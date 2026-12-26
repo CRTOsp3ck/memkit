@@ -1,7 +1,30 @@
 # Path helpers. Portable to bash 3.2 and Git Bash.
 
+# _mk_config_dir: the Claude config folder: the one the projects folder and the user settings.json sit in.
+_mk_config_dir() {
+  printf '%s\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+}
+
 mk_projects_dir() {
-  printf '%s\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+  printf '%s\n' "$(_mk_config_dir)/projects"
+}
+
+# _mk_stamp: the time stamp in backup folder and pack names, YYYYmmdd-HHMMSS. MEMKIT_STAMP is a test seam,
+# read only here, so tests can fix the clock; a value not in that form is ignored.
+_mk_stamp() {
+  case "${MEMKIT_STAMP:-}" in
+    [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]) printf '%s\n' "$MEMKIT_STAMP" ;;
+    *) date +%Y%m%d-%H%M%S ;;
+  esac
+}
+
+# _mk_json_unescape_into <text>: sets MK_R to the text of a JSON string value with \\ turned into \ and then \"
+# into " (in valid JSON a backslash made by the first step is never followed by a quote). Pure shell.
+_mk_json_unescape_into() {
+  local x="$1" b='\' q='"'
+  local p1="$b$b" p2="$b$q"
+  x="${x//"$p1"/$b}"
+  MK_R="${x//"$p2"/$q}"
 }
 
 # Claude Code's folder name for a launch path: every non-alphanumeric becomes "-".

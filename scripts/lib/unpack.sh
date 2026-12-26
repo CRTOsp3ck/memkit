@@ -20,11 +20,12 @@ _mk_u_prefix_of() {
   head -c "$(wc -c < "$1" | tr -d ' ')" "$2" | cmp -s -- - "$1"
 }
 
-# _mk_u_cleanup_period: days from settings.json, default 30.
+# _mk_u_cleanup_period: days from settings.json (read as user-setting reads it), default 30.
 _mk_u_cleanup_period() {
-  local s="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" n=""
-  [ -f "$s" ] && n=$(grep -o '"cleanupPeriodDays"[[:space:]]*:[[:space:]]*[0-9][0-9]*' "$s" | head -n 1 | grep -o '[0-9]*$')
-  printf '%s\n' "${n:-30}"
+  local n
+  n=$(_mk_json_value "$(_mk_config_dir)/settings.json" cleanupPeriodDays)
+  case "$n" in ""|*[!0-9]*) n=30 ;; esac
+  printf '%s\n' "$n"
 }
 
 # _mk_u_chat <incoming file> <incoming side dir> <dest folder> <conflict dir>
@@ -168,7 +169,7 @@ _mk_import_run() {
   local manifest="$un/memkit-pack/manifest.txt" pid local_id="" rootf rc claude memout k own=""
   local mem_added mem_same mem_in mem_amb
   MK_U_ADDED=0 MK_U_SKIPPED=0 MK_U_REPLACED=0 MK_U_CONFLICT=0 MK_U_RISK=0
-  MK_U_BACKUP="$root/.claude/memkit-backups/$(date +%Y%m%d-%H%M%S)"
+  MK_U_BACKUP="$root/.claude/memkit-backups/$(_mk_stamp)"
   MK_U_PERIOD=$(_mk_u_cleanup_period)
 
   # The chat folder comes first: nothing is written when this is not the project's own folder.

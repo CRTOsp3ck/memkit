@@ -8,11 +8,12 @@ allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" *)
 
 # memkit export
 
-This makes one pack file (`.tar.gz`) holding the project's memory folder, the root `CLAUDE.md`, and every chat started in the project folder or a folder inside it (such as a child repo). Chats started in another folder that also worked in this project go in only if the user says so. `/memkit:import` unpacks it on the other device. The folder this session started in is the one packed, so it must be the project root. Follow the steps in order. Where a step says **STOP**, end your turn and wait for the user's answer.
+This makes one pack file (`.tar.gz`) holding the project's memory folder, the root `CLAUDE.md`, and every chat started in the project folder or a folder inside it (such as a child repo). Chats started in another folder that also worked in this project go in only if the user says so. `/memkit:import` unpacks it on the other device. The project packed is the one this session belongs to; step 1 finds its root. Follow the steps in order. Where a step says **STOP**, end your turn and wait for the user's answer.
 
 ## Names used below
 
-- `<root>`: `${CLAUDE_PROJECT_DIR}`, the folder this session started in, as an absolute path with no trailing slash.
+- `<start>`: `${CLAUDE_PROJECT_DIR}`, the folder this session started in.
+- `<root>`: the project root (step 1), as an absolute path with no trailing slash.
 - `<projects>`: what `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` prints. Claude Code's hidden chat folders are inside it.
 
 ## Rules for the whole run
@@ -29,7 +30,11 @@ This makes one pack file (`.tar.gz`) holding the project's memory folder, the ro
 - write over an existing file in `<root>/.claude/memory`;
 - upload, send or share the pack, or offer to. Moving it to the other device is the user's job.
 
-## 1. Options
+## 1. Project root and options
+
+Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints `root=<path>` and `source=pointer` or `source=start`; `<root>` is the `root` value. If `<root>` is not `<start>`, tell the user: "This session was started in `<start>`; its memory belongs to the project at `<root>`." Say that the pack will hold that project's memory, `CLAUDE.md` and chats, and ask whether to pack `<root>`.
+
+> **STOP** (only if `<root>` is not `<start>`). Wait for the answer. Go on only on a clear yes; on anything else, end the run (nothing was written).
 
 The arguments given to this command (they may be empty): "$ARGUMENTS".
 
@@ -39,13 +44,14 @@ The arguments given to this command (they may be empty): "$ARGUMENTS".
 The folder the pack goes in:
 
 - no `--out`: the folder above `<root>`;
-- `--out` starting with `~`: pass it as given; the script reads `~` as the home folder;
-- a relative `--out`: take it from `<root>` and pass the absolute path;
+- `--out` that is `~` or starts with `~/`: pass it as given; the script reads `~` as the home folder;
+- any other `--out` that starts with `~` (such as `~someone/x`): the script refuses it; ask the user for the folder as a full path;
+- a relative `--out`: take it from `<start>` and pass the absolute path;
 - an absolute `--out`: as given.
 
 If that folder is `<root>` or inside it (for a `~` path, that happens only if `<root>` is the home folder or a folder above it), tell the user: the pack is private (account ids and everything pasted into the chats), and a pack inside the project folder can be committed to git or synced by accident. Ask for another folder, or a clear yes to use this one.
 
-> **STOP** (only if the pack folder is `<root>` or inside it). Wait for another folder (check it the same way) or a clear yes.
+> **STOP** (only if you asked the user for a folder above). Wait for a folder (check it the same way), or, for a folder inside `<root>`, a clear yes to use it.
 
 ## 2. Keep memkit files out of git
 

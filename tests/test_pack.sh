@@ -131,3 +131,24 @@ test_outside_chats_counts_collision() { _collide
 test_export_collision_sibling_exists() { _collide; mkdir -p "$HOME/ws-b"
                          out=$(mk_export "$r" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
                          assert_eq "c1 c4 " "$(_chats "$p")"; assert_contains "$out" "outside_chats=1"; assert_contains "$out" "foreign_chats=2"; }
+
+# Task 12: --out "~name/..." is refused; two exports in one second never write over each other.
+test_export_out_tilde_user_refused() { fx_new; r=$(fx_project ws); fx_chat "$r" s1
+                         for o in '~someone/x' '~someone' '~x~'; do
+                           ( cd "$FX" && mk_export "$r" --out "$o" ) >"$FX/out" 2>"$FX/err"; rc=$?
+                           assert_eq 2 "$rc"; assert_contains "$(cat "$FX/err")" "~"; assert_eq "" "$(cat "$FX/out")"
+                         done
+                         assert_eq "" "$(find "$FX" -name '~*')"; assert_eq "" "$(find "$FX" -name '*.tar.gz')"; }
+test_export_same_second_keeps_both_packs() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; mkdir -p "$HOME/o"
+                         fx_project other/ws >/dev/null; fx_chat "$HOME/other/ws" s2
+                         p1=$(MEMKIT_STAMP=20261226-101500 mk_export "$r" --out "$HOME/o" 2>/dev/null | sed -n 's/^pack=//p')
+                         p2=$(MEMKIT_STAMP=20261226-101500 mk_export "$HOME/other/ws" --out "$HOME/o" 2>/dev/null | sed -n 's/^pack=//p')
+                         p3=$(MEMKIT_STAMP=20261226-101500 mk_export "$r" --out "$HOME/o" 2>/dev/null | sed -n 's/^pack=//p')
+                         assert_eq "$HOME/o/ws-memkit-20261226-101500.tar.gz" "$p1"
+                         assert_eq "$HOME/o/ws-memkit-20261226-101500.2.tar.gz" "$p2"
+                         assert_eq "$HOME/o/ws-memkit-20261226-101500.3.tar.gz" "$p3"
+                         assert_eq 3 "$(find "$HOME/o" -name '*.tar.gz' | wc -l | tr -d ' ')"
+                         assert_contains "$(tar -xzOf "$p1" memkit-pack/manifest.txt)" "source_root=$r"
+                         assert_contains "$(tar -tzf "$p1")" "s1.jsonl"
+                         assert_contains "$(tar -xzOf "$p2" memkit-pack/manifest.txt)" "source_root=$HOME/other/ws"
+                         assert_contains "$(tar -tzf "$p2")" "s2.jsonl"; }

@@ -200,14 +200,23 @@ The plugin is called `memkit` and gives four user-run commands. Each is a skill 
 
 **`/memkit:setup`** — run once per project per device.
 
-1. Work out the project root and its child repos.
-2. If `.claude/memory/map.md` does not exist yet: scan the project (folders, file types), read existing memories from the hidden folders that belong to this project, and propose a `map.md`. The user edits or approves.
-3. Sort in old memories. This runs whenever this device has old memory files for the project that the per-device record does not list as done — whether or not `map.md` already existed. Old memories are **copied** into the areas, never moved; the hidden folder stays untouched as the backup, and each file is listed as done once handled (including one the user chooses not to bring in). A memory whose file name already exists in the project memory is handled by the import rule for same-name files (below). If the old memories do not fit the existing map, Claude proposes map changes first.
-4. If `CLAUDE.md` is long, propose a shorter one and show where each moved part would go (an area's "Always for this area" section). Change it only when the user approves the diff. `CLAUDE.md` files inside child repos are not changed.
-5. Write the pointers and git exclude lines for this device (5.4), and the per-device record (5.4a).
-6. Report what was done.
+1. Work out the project root and its child repos, and have the user confirm them. All four commands find the root by one rule (the script's `find-root`): if `.claude/settings.local.json` in the folder the session was started in points `autoMemoryDirectory` at an existing `<root>/.claude/memory`, the root is `<root>`; otherwise it is the start folder. Setup also takes a root as its argument.
+2. Add the git exclude lines (5.4) before anything is written.
+3. Make the memory folder skeleton (the script does this, so it needs no permission prompt per file).
+4. Write the pointers for this device (5.4).
+5. Check whether this session is using the project memory folder. Claude Code asks before every write under a `.claude/` folder, except inside the folder that was the session's `autoMemoryDirectory` when the session started; a pointer written during a session does not help that session. So:
+   - the session is using it: carry on;
+   - it is not, and the pointer for the start folder was not there when the session started: write the per-device record and end the run. The user starts a new session in the root and runs setup again, which then does the steps below without a prompt per file. On a new project, setup is therefore two short runs;
+   - it is not, although the pointer was already there: Claude Code on this device ignores the setting (5.8, "Chats plus read-only memory"). Say once that each file memkit writes under `.claude/` will ask permission, and carry on.
+6. If `.claude/memory/map.md` does not exist yet: scan the project (folders, file types), read existing memories from the hidden folders that belong to this project, and propose a `map.md`. The user edits or approves.
+7. Sort in old memories. This runs whenever this device has old memory files for the project that the per-device record does not list as done — whether or not `map.md` already existed. Old memories are **copied** into the areas, never moved; the hidden folder stays untouched as the backup, and each file is listed as done once handled (including one the user chooses not to bring in). A memory whose file name already exists in the project memory is handled by the import rule for same-name files (below). If the old memories do not fit the existing map, Claude proposes map changes first.
+8. If `CLAUDE.md` is long, propose a shorter one and show where each moved part would go (an area's "Always for this area" section). Change it only when the user approves the diff. `CLAUDE.md` files inside child repos are not changed.
+9. Write the per-device record (5.4a).
+10. Report the level (5.8) and what was done.
 
-So on a second device that already has its own hidden memories, running import and then setup (or setup alone after copying the project folder) brings those memories in too.
+So on a second device that already has its own hidden memories, running import and then setup (or setup alone after copying the project folder) brings those memories in too. A run on a project that is already set up does nothing it has done before.
+
+The commands read the plugin's own files (the map template, another command's instructions) and the user settings they need (`cleanupPeriodDays`, `blockReadsOutsideWorkingDirectories`) through the script (`show`, `user-setting`), because Claude Code asks before a session reads a file outside the project. Import still reads and edits the user `settings.json` itself when the user says yes to raising `cleanupPeriodDays`; that prompt is wanted.
 
 **`/memkit:review`** — run when the user wants.
 
@@ -242,7 +251,7 @@ Apart from review, Claude fixes a memory on the spot when it uses one and finds 
    - if it has one, back it up first, then go file by file. **A memory's file name is its identity, wherever it sits**: look for the same file name in every area and in `archive/`.
      - Not found anywhere: copy it in, into the area it came from.
      - Found with the same content: skip. Its local place wins, so a memory archived or moved to another area here stays archived or moved.
-     - Found with different content: keep the local one and place the incoming one beside it as `<name>.incoming.md`. Claude then proposes a merge for each such pair, using the `modified` times to say which is newer; the user approves. After the merge the set-aside copy is moved into the backups folder. It is not deleted.
+     - Found with different content: keep the local one and place the incoming one beside it as `<name>.incoming.md`. Claude then proposes a merge for each such pair, using the `modified` times to say which is newer; the user approves. After the merge the set-aside copy is moved into the backups folder. It is not deleted. When the import session is not using the project memory folder (a fresh device: the pointers are written later in the import), each merged file would ask permission, so the user may instead leave the copies for `/memkit:review` in a new session.
    - indexes and `map.md` are merged by Claude and shown to the user, not copied over.
    This rule is what makes repeated trips in both directions safe without keeping a record of the last transfer. Nothing is ever deleted (retired memories go to `archive/`), so an archived memory cannot come back as "new".
 3. `CLAUDE.md`: if missing, unpack it; if present and different, show the diff and ask.

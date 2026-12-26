@@ -379,7 +379,7 @@ mk_backup() {
     echo "memkit: not a regular file: $root/$rel" >&2
     return 2
   fi
-  dest=$(_mk_free_path "$root/.claude/memkit-backups/$(date +%Y%m%d-%H%M%S)/$rel")
+  dest=$(_mk_free_path "$root/.claude/memkit-backups/$(_mk_stamp)/$rel")
   mkdir -p -- "$(dirname "$dest")" || { echo "memkit: could not make the backups folder for $dest" >&2; return 1; }
   MK_CP_STOPPED="backup not made" _mk_cp -p "$root/$rel" "$dest" || return 1
   printf 'backup\t%s\n' "$dest"
@@ -396,7 +396,7 @@ mk_resolve_incoming() {
   name="${rel##*/}"
   _mk_set_aside_name "$name" || { echo "memkit: not a set-aside copy (*.incoming.md or *.incoming): $2" >&2; return 2; }
   [ -f "$root/$rel" ] || { echo "memkit: no such file: $root/$rel" >&2; return 2; }
-  dest=$(_mk_free_path "$root/.claude/memkit-backups/$(date +%Y%m%d-%H%M%S)/resolved/$rel")
+  dest=$(_mk_free_path "$root/.claude/memkit-backups/$(_mk_stamp)/resolved/$rel")
   mkdir -p -- "$(dirname "$dest")" || return 1
   mv -- "$root/$rel" "$dest" || { echo "memkit: could not move $root/$rel" >&2; return 1; }
   printf 'moved\t%s\n' "$dest"

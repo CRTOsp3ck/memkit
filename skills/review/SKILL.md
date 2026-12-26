@@ -40,11 +40,11 @@ This keeps the project's memory folder, `<root>/.claude/memory/`, in order. Firs
 
 ## 1. Project root
 
-1. Read `<start>/.claude/settings.local.json`, if it exists. If it holds `autoMemoryDirectory` and the value ends in `/.claude/memory`, `<root>` is that value without `/.claude/memory`. Otherwise `<root>` is `<start>`.
+1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints `root=<path>` and `source=pointer` or `source=start`; `<root>` is the `root` value.
 2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" map.md`. If no line it prints is exactly `map.md`, tell the user this project's memory is not set up and to run `/memkit:setup`. End the run.
 3. If `<only>` is not empty, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" INDEX.md`. If no line is exactly `<only>/INDEX.md`, tell the user there is no area named `<only>`, list the areas, and end the run.
 4. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. A line `.` means `<root>` is a git repo.
-5. Tell the user the root, that its memory folder is set up, and the area to review if `<only>` is given. Ask if this is the right project.
+5. Tell the user the root, that its memory folder is set up, and the area to review if `<only>` is given. If `<root>` came from `find-root`, it printed `source=pointer`, and `<root>` is not `<start>`, say: "This session was started in `<start>`; its memory belongs to the project at `<root>`." Ask if this is the right project.
 
 > **STOP.** Change nothing until the user confirms. If they name another root, use it as `<root>` and start again at step 1.2.
 
@@ -76,7 +76,7 @@ Each `unsorted` row (`unsorted`, a tab, `<path>`) and each out-of-place memory f
 
 ## 5. Set-aside copies
 
-Only if step 3's output had `incoming` rows. Read `${CLAUDE_PLUGIN_ROOT}/skills/import/SKILL.md` and carry out its section named "Set-aside memories", using the names and rules from that file. Where that section says to go to another step, go to step 6 of this file instead.
+Only if step 3's output had `incoming` rows. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" show skills/import/SKILL.md`. It prints the import command's instructions. Carry out its section named "Set-aside memories", with the rules from that file but with this file's `<root>` and `<memory>` (the ones confirmed in step 1 here). Skip that section's paragraph that starts "Before the first merge" and its STOP: merging later is a choice for import only. Where that section says to go to another step, go to step 6 of this file instead.
 
 ## 6. Review memories
 

@@ -147,13 +147,10 @@ test_resolve_incoming_relative() { fx_new; r=$(fx_project p); m="$r/.claude/memo
 test_resolve_incoming_absolute_and_plain_incoming() { fx_new; r=$(fx_project "my p"); _mf "$r/CLAUDE.md.incoming" C
                          out=$(mk_resolve_incoming "$r" "$r/CLAUDE.md.incoming") || fail "resolve failed"
                          assert_no_file "$r/CLAUDE.md.incoming"; assert_contains "$out" "/resolved/CLAUDE.md.incoming"; assert_eq C "$(cat "${out#moved	}")"; }
-test_resolve_incoming_never_overwrites() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; i=0
-                         while [ $i -lt 5 ]; do
-                           i=$((i + 1)); s1=$(date +%Y%m%d-%H%M%S); clash="$r/.claude/memkit-backups/$s1/resolved/.claude/memory/promo/a.incoming.md"
-                           _mf "$clash" OLD; _mf "$m/promo/a.incoming.md" NEW
-                           out=$(mk_resolve_incoming "$r" .claude/memory/promo/a.incoming.md) || fail "resolve failed"
-                           [ "$(date +%Y%m%d-%H%M%S)" = "$s1" ] && break
-                         done
+test_resolve_incoming_never_overwrites() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; export MEMKIT_STAMP=20261226-101500
+                         clash="$r/.claude/memkit-backups/$MEMKIT_STAMP/resolved/.claude/memory/promo/a.incoming.md"
+                         _mf "$clash" OLD; _mf "$m/promo/a.incoming.md" NEW
+                         out=$(mk_resolve_incoming "$r" .claude/memory/promo/a.incoming.md) || fail "resolve failed"
                          assert_eq OLD "$(cat "$clash")"; assert_eq "moved	$clash.1" "$out"; assert_eq NEW "$(cat "$clash.1")"; }
 test_resolve_incoming_refuses() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; _mf "$m/promo/a.md" A; _mf "$FX/out.incoming.md" O; _mf "$m/promo/b.incoming.md" B
                          assert_exit 2 mk_resolve_incoming "$r" .claude/memory/promo/a.md; assert_file "$m/promo/a.md"
@@ -175,13 +172,13 @@ test_backup_path_with_spaces() { fx_new; r=$(fx_project "my p" "re po"); _mf "$r
                          out=$(mk_backup "$r" "$r/re po/.claude/settings.local.json") || fail "backup failed"; dest="${out#backup	}"
                          case "$dest" in "$r/.claude/memkit-backups/"*"/re po/.claude/settings.local.json") ;; *) fail "unexpected destination: $dest" ;; esac
                          assert_eq '{ "a": 1 }' "$(cat "$dest")"; assert_file "$r/re po/.claude/settings.local.json"; }
-test_backup_same_second_never_overwrites() { fx_new; r=$(fx_project p); i=0
-                         while [ $i -lt 5 ]; do
-                           i=$((i + 1)); s1=$(date +%Y%m%d-%H%M%S)
-                           _mf "$r/CLAUDE.md" OLD; o1=$(mk_backup "$r" CLAUDE.md); _mf "$r/CLAUDE.md" NEW; o2=$(mk_backup "$r" CLAUDE.md)
-                           [ "$(date +%Y%m%d-%H%M%S)" = "$s1" ] && break
-                         done
-                         d1="${o1#backup	}"; assert_eq "backup	$d1.1" "$o2"; assert_eq OLD "$(cat "$d1")"; assert_eq NEW "$(cat "$d1.1")"; }
+test_backup_same_second_never_overwrites() { fx_new; r=$(fx_project p); export MEMKIT_STAMP=20261226-101500; d="$r/.claude/memkit-backups/$MEMKIT_STAMP"
+                         _mf "$r/CLAUDE.md" OLD; o1=$(mk_backup "$r" CLAUDE.md); _mf "$r/CLAUDE.md" NEW; o2=$(mk_backup "$r" CLAUDE.md); _mf "$r/CLAUDE.md" THIRD; o3=$(mk_backup "$r" CLAUDE.md)
+                         assert_eq "backup	$d/CLAUDE.md" "$o1"; assert_eq "backup	$d/CLAUDE.md.1" "$o2"; assert_eq "backup	$d/CLAUDE.md.2" "$o3"
+                         assert_eq OLD "$(cat "$d/CLAUDE.md")"; assert_eq NEW "$(cat "$d/CLAUDE.md.1")"; assert_eq THIRD "$(cat "$d/CLAUDE.md.2")"; }
+test_backup_stamp_seam_ignores_bad_values() { fx_new; r=$(fx_project p); _mf "$r/CLAUDE.md" C
+                         out=$(MEMKIT_STAMP="../x" mk_backup "$r" CLAUDE.md) || fail "backup failed"
+                         case "${out#backup	}" in "$r/.claude/memkit-backups/"[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]"/CLAUDE.md") ;; *) fail "unexpected destination: $out" ;; esac; }
 test_backup_refuses() { fx_new; r=$(fx_project p); _mf "$FX/out.md" O; _mf "$r/real.md" R; ln -s "$r/real.md" "$r/link.md"; mkdir -p "$r/dir"
                          assert_exit 2 mk_backup "$r" "$FX/out.md"; assert_exit 2 mk_backup "$r" ../out.md; assert_exit 2 mk_backup "$r" "$r/../out.md"
                          assert_exit 2 mk_backup "$r" sub/../real.md; assert_exit 2 mk_backup "$r" none.md; assert_exit 2 mk_backup "$r" link.md

@@ -33,14 +33,14 @@ Start Claude in the project root, for example `~/work/my-game`.
 
 Claude Code may ask you to allow commands that run `scripts/memkit.sh`, and to allow reading old memory files and writing `.claude/settings.local.json`. These prompts are expected, and each shows the exact command or file.
 
-- `/memkit:setup` sorts the project's old memories into areas and points Claude at them. It asks you to approve the area map, and each change to `CLAUDE.md`. Old memories are copied, not moved. Example: `/memkit:setup`
+- `/memkit:setup` sorts the project's old memories into areas and points Claude at them. It asks you to approve the area map, and each change to `CLAUDE.md`. Old memories are copied, not moved. On a new project, setup is two short runs with a new session between them: the first puts the memory folder and pointers in place, because Claude Code lets memkit write memory files without asking each time only in a session that started with the pointer already there. Example: `/memkit:setup`
 - `/memkit:export` packs memory, `CLAUDE.md` and chats into one `.tar.gz` file, by default in the folder above the project. Chats started inside the project folder are packed. Chats started somewhere else (your home folder, say) that also worked in the project are packed only if you say so, because they can hold work on other projects. Example: `/memkit:export --since 2026-01-01`
 - `/memkit:import` unpacks a pack from another device into this project. Run it from the project root on the new device. Example: `/memkit:import ~/Downloads/my-game-memkit-20261226-101500.tar.gz`
 - `/memkit:review` repairs the index files, then goes through memories one by one: keep, update or archive. Example: `/memkit:review promo`
 
 Moving a project to a second device:
 
-1. On the first device: `/memkit:setup`, then `/memkit:export`.
+1. On the first device: `/memkit:setup` (twice on a new project, as above), then `/memkit:export`.
 2. Copy the pack file to the second device yourself (USB stick, cable, your own cloud drive).
 3. Put the project there (for example `git clone`). Start Claude once in its root, then exit.
 4. Install memkit there. Start Claude in the root and run `/memkit:import <pack>`.

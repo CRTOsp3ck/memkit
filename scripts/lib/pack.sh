@@ -65,6 +65,21 @@ _mk_pack_chats() {
   return 0
 }
 
+# _mk_claim_pack <base>: makes an empty <base>.tar.gz, or <base>.2.tar.gz, <base>.3.tar.gz, ... (the first
+# name that is free) and prints its path, so an existing pack is never written over. The name is claimed with
+# noclobber, so two exports at once cannot both take it. Fails when the folder cannot be written.
+_mk_claim_pack() {
+  local p="$1.tar.gz" n=1
+  while :; do
+    if [ ! -e "$p" ] && [ ! -L "$p" ]; then
+      if ( set -C; : > "$p" ) 2>/dev/null; then printf '%s\n' "$p"; return 0; fi
+      [ -e "$p" ] || [ -L "$p" ] || return 1
+    fi
+    n=$((n + 1))
+    p="$1.$n.tar.gz"
+  done
+}
+
 # _mk_export_run <root> <stage> <out> <since> <extras-file> <include-outside: 0|1>
 _mk_export_run() {
   local root="$1" stage="$2" out="$3" since="$4" extras="$5" include="$6"
@@ -167,9 +182,12 @@ EOF3
   } > "$stage/memkit-pack/manifest.txt"
 
   name="${root##*/}"
-  stamp=$(date +%Y%m%d-%H%M%S)
+  stamp=$(_mk_stamp)
   mkdir -p -- "$out"
-  pack="${out%/}/$name-memkit-$stamp.tar.gz"
+  pack=$(_mk_claim_pack "${out%/}/$name-memkit-$stamp") || {
+    echo "memkit: could not write the pack in $out; no pack written" >&2
+    return 1
+  }
   if ! tar -czf "$pack" -C "$stage" memkit-pack; then
     rm -f -- "$pack"
     echo "memkit: could not write the pack in $out; no pack written" >&2
@@ -233,10 +251,12 @@ mk_export() {
     echo "memkit: not a folder: $root" >&2
     return 2
   fi
-  # --out: "~" and "~/..." mean the home folder; a relative folder is taken from the current one.
+  # --out: "~" and "~/..." mean the home folder; "~name..." (another user's home) is refused, never made as a
+  # folder named "~name"; a relative folder is taken from the current one.
   case "$out" in
     "~") out="$HOME" ;;
     "~/"*) out="$HOME/${out#\~/}" ;;
+    "~"*) rm -rf "$stage"; echo "memkit: --out may start with ~ only as ~ or ~/ (your home folder); give the full path instead of: $out" >&2; return 2 ;;
   esac
   case "$out" in
     "") out="$(dirname "$root")" ;;

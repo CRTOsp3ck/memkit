@@ -21,10 +21,12 @@
 MK_NL=$'\n'
 
 # A path stamp as written in a chat file, but only when its value is an absolute path (after
-# mk_norm_path it starts with "/"): "/...", "\..." (written "\\..."), "C:", "C:/..." or "C:\...".
-# A stamp is a folder a session worked in, and those are always absolute. Relative values ("src", ".",
-# "..") and empty ones come from tool inputs and are never stamps. grep -E and awk both use this pattern.
-MK_STAMP_ERE='"cwd":"(/[^"]*|\\\\[^"]*|[A-Za-z]:|[A-Za-z]:[/\\][^"]*)"'
+# mk_norm_path it starts with "/"): "/...", "\..." (written "\\..."), "C:", "C:/..." or "C:\..." (written
+# "C:\\..."). A stamp is a folder a session worked in, and those are always absolute. Relative values ("src",
+# ".", "..") and empty ones come from tool inputs and are never stamps. The value is read with its JSON escapes:
+# a backslash and the character after it are part of it, so an escaped quote (\") does not end it.
+# grep -E and awk both use this one pattern; every reader of stamps goes through it.
+MK_STAMP_ERE='"cwd":"(/([^"\\]|\\.)*|\\\\([^"\\]|\\.)*|[A-Za-z]:|[A-Za-z]:(/|\\\\)([^"\\]|\\.)*)"'
 
 # _mk_has_chats <folder-path>: succeeds when the folder holds at least one <id>.jsonl file.
 _mk_has_chats() {
@@ -52,11 +54,10 @@ _mk_first_stamps() {
   return 0
 }
 
-# _mk_stamp_into <raw-stamp>: sets MK_R to its path, JSON escapes undone. Pure shell.
+# _mk_stamp_into <raw-stamp>: sets MK_R to its path, JSON escapes (\\ and \") undone. Pure shell.
 _mk_stamp_into() {
-  local x="${1#\"cwd\":\"}" b='\'
-  x="${x%\"}"
-  MK_R="${x//\\\\/$b}"
+  local x="${1#\"cwd\":\"}"
+  _mk_json_unescape_into "${x%\"}"
 }
 
 # _mk_inside_into <root> <path>: the one test for "inside the root". Sets MK_R to the path relative to the

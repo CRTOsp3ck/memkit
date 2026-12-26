@@ -10,12 +10,12 @@ allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" *)
 
 This unpacks a pack made by `/memkit:export` on another device: chats go where Claude Code on this device keeps this project's chats, the memory folder is merged into `<root>/.claude/memory/`, and the root `CLAUDE.md` is added or offered. It must run in a session started in the project root. Follow the steps in order. Where a step says **STOP**, end your turn and wait for the user's answer.
 
-Tell the user at the start: Claude Code may ask them to allow reading and writing some files. Those prompts are expected.
+Tell the user at the start: Claude Code may ask them to allow memkit's script commands, and reading and writing some files. Those prompts are expected.
 
 ## Names used below
 
 - `<start>`: `${CLAUDE_PROJECT_DIR}`, the folder this session started in.
-- `<root>`: the project root. It is `<start>`, as an absolute path with no trailing slash.
+- `<root>`: the project root (step 1), as an absolute path with no trailing slash.
 - `<memory>`: `<root>/.claude/memory`.
 - `<projects>`: what `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` prints. Claude Code's hidden chat folders are inside it.
 - `<config>`: the folder that holds `<projects>`. User settings are in `<config>/settings.json`.
@@ -43,12 +43,13 @@ Tell the user at the start: Claude Code may ask them to allow reading and writin
 
 ## 1. Project root and pack
 
-If "$ARGUMENTS" is empty, ask the user for the path of the pack file.
+1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints `root=<path>` and `source=pointer` or `source=start`; `<root>` is the `root` value. If `<root>` is not `<start>`, tell the user: "This session was started in `<start>`; its memory belongs to the project at `<root>`." Chats can only be placed right from a session started in the project root, so ask them to start Claude Code in `<root>` and run `/memkit:import <pack>` there. End the run; nothing was changed.
+2. If "$ARGUMENTS" is empty, ask the user for the path of the pack file.
 
-> **STOP.** Wait for the path. Do nothing else until they give it.
+> **STOP** (only if you asked for the path). Wait for the path. Do nothing else until they give it.
 
-1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` to learn `<projects>`. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. It prints one path per line, relative to `<root>`. A line `.` means `<root>` is itself a git repo; every other line is a child repo.
-2. Tell the user: the root, whether it is a git repo, the child repos, and the pack. Ask:
+3. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` to learn `<projects>`. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. It prints one path per line, relative to `<root>`. A line `.` means `<root>` is itself a git repo; every other line is a child repo.
+4. Tell the user: the root, whether it is a git repo, the child repos, and the pack. Ask:
    - Is this the right root and the right set of repos?
    - Do you start Claude in any other subfolder that should use this memory?
 
@@ -88,7 +89,11 @@ The second run skips everything the first one already brought in. For the report
 
 ## 5. Set-aside memories
 
-Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" check-drift "<memory>"`. If it fails with `not a folder`, there is no memory folder: go to step 6. Use only its `incoming` rows; each names a set-aside copy, relative to `<memory>`: the pack's version of a file that differs from the one here. Other rows are for `/memkit:review`; ignore them. Do this even if `memory_incoming` and `memory_ambiguous` are 0, because indexes and the map are set aside without being counted.
+Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" check-drift "<memory>"`. If it fails with `not a folder`, there is no memory folder: go to step 6. Use only its `incoming` rows; each names a set-aside copy, relative to `<memory>`: the pack's version of a file that differs from the one here. Other rows are for `/memkit:review`; ignore them. Do this even if `memory_incoming` and `memory_ambiguous` are 0, because indexes and the map are set aside without being counted. If there are no `incoming` rows, go to step 6.
+
+**Before the first merge.** Your own context for this session names the folder your auto memory is kept in. If that folder is `<memory>`, go on to the copies below. If it is another folder (or none is named), this session is not using the project memory folder, so Claude Code will ask permission for each memory file changed. Tell the user that, once, and ask them to choose: merge now, or leave the set-aside copies as they are and merge them later with `/memkit:review`, in a new session started after this import (once Claude Code uses the project memory folder there, it will not ask each time).
+
+> **STOP** (only if this session is not using the project memory folder). On "merge now": go on to the copies below. On anything else ("later", or no clear answer): change nothing here and go to step 6; the report lists the copies left.
 
 Take the copies one at a time. For each, find the local file it belongs to:
 
@@ -121,15 +126,16 @@ Show the user what will be added, and both versions of any row that differs.
 
 ## 7. Old chats and the cleanup setting
 
-Only if `cleanup_risk` is above 0. Tell the user how many imported chats (`cleanup_risk`) are older than `cleanup_period` days, and that Claude Code deletes chats older than that when it starts. Offer to raise `cleanupPeriodDays` in `<config>/settings.json`. Suggest `3650` (about ten years); this is only a suggestion, and the user may give another number (then use theirs below). Read the file and show the exact one-line change:
+Only if `cleanup_risk` is above 0. Tell the user how many imported chats (`cleanup_risk`) are older than `cleanup_period` days, and that Claude Code deletes chats older than that when it starts. Offer to raise `cleanupPeriodDays` in `<config>/settings.json`. Suggest `3650` (about ten years); this is only a suggestion, and the user may give another number (then use theirs below). Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" user-setting cleanupPeriodDays`. It prints `cleanupPeriodDays=` and the value set now (nothing after the `=` if it is not set, which means 30). Show the change: the value now (or "not set") and the new number.
 
-- the key is there: its line as it is now, then the same line with the new number;
-- the key is not there: the line `"cleanupPeriodDays": 3650` added as the first key (with a comma after it if other keys follow);
-- the file does not exist: a new file `{ "cleanupPeriodDays": 3650 }`.
+Do not run `backup` on this file (it is outside the project). Instead tell the user the value now (or that there was none), so they can put it back.
 
-Do not run `backup` on this file (it is outside the project). Instead tell the user the old line (or that there was none), so they can put it back.
-
-> **STOP.** Ask this on its own, never together with another question. Only on yes: make that one change with Read then Edit (Write only if the file does not exist), keeping every other key. On no: tell the user those chats may be deleted by Claude Code once they are older than `cleanup_period` days, and go on.
+> **STOP.** Ask this on its own, never together with another question. Only on yes: Read `<config>/settings.json` and make that one change, keeping every other key:
+> - the key is there: Edit only its number;
+> - the key is not there: Edit to add `"cleanupPeriodDays": <number>` as the first key (with a comma after it if other keys follow);
+> - the file does not exist: Write `{ "cleanupPeriodDays": <number> }`.
+>
+> On no: tell the user those chats may be deleted by Claude Code once they are older than `cleanup_period` days, and go on.
 
 ## 8. Claude Code version and account
 
@@ -141,9 +147,9 @@ Compare `pack_claude_version` with `local_claude_version` (dotted numbers, part 
 
 ## 9. Pointers, device record and level
 
-Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" map.md`. If it prints nothing, the project has no memory folder set up here: do only "Device record" below, and in the report tell the user to run `/memkit:setup` to set up memory.
+Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" map.md`. If it prints nothing, the project has no memory folder set up here: only run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" project-id "<root>"` (it writes this device's record), and in the report tell the user to run `/memkit:setup` to set up memory.
 
-Otherwise, Read `${CLAUDE_PLUGIN_ROOT}/skills/setup/SKILL.md` and carry out its sections named "Pointers", "Device record" and "Level", in that order, using the names and rules from that file. Where they refer to the project root, child repos or extra subfolders from an earlier setup step, use the ones the user confirmed in step 1 here.
+Otherwise, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" show skills/setup/SKILL.md`. It prints the setup command's instructions. Carry out its sections named "Pointers", "Device record" and "Level", in that order, using the names and rules from that file. Where they refer to the project root, child repos or extra subfolders from an earlier setup step, use the ones the user confirmed in step 1 here.
 
 ## 10. Report
 
@@ -151,7 +157,7 @@ Tell the user, briefly:
 
 - chats: `chats_added` added, `chats_skipped` already here, `chats_replaced` replaced by a longer copy (the shorter one is kept in `<root>/.claude/memkit-backups/`), `chats_conflict` in conflict. If there are conflicts: the local copies were kept and the pack's are in the folder named like the pack without `.tar.gz`, plus `-conflicts`, next to the pack; give its path;
 - groups mapped or skipped in step 4;
-- memories: `memory_added` added, `memory_same` already here, set-aside copies merged in step 5, and any still open;
+- memories: `memory_added` added, `memory_same` already here, set-aside copies merged in step 5, and every copy still open (if the user chose to merge later, that `/memkit:review` in a new session will take them up);
 - what happened to `CLAUDE.md`;
 - the cleanup setting (step 7) and any warning from step 8;
 - every file you created or changed, and every backup made (the import also backs up the memory folder into `<root>/.claude/memkit-backups/` before merging);

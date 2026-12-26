@@ -207,3 +207,19 @@ test_same_folder_two_spellings_one_row() { fx_new; r=$(fx_project dst/ws); D="$(
                          else
                            assert_exit 0 mk_discover_chats "$r"
                          fi; }
+
+# Task 12: a stamp is read with its JSON escapes, so a '"' in a folder name does not end it early.
+test_quote_in_sibling_name_not_the_project() { fx_new; r=$(fx_project ws); fx_chat "$r" s1
+                         fx_chat "$r\"x" s9 3 "$r\\\"x"; h=$(mk_slug "$r\"x")
+                         assert_eq ".	$(mk_slug "$r")	all" "$(mk_discover_chats "$r")"
+                         out=$(mk_export "$r" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         assert_contains "$out" "chats_total=1"; case "$(tar -tzf "$p")" in *s9*) fail "sibling chat packed" ;; esac
+                         assert_eq "" "$(mk_outside_chats "$r")"; [ "$h" != "$(mk_slug "$r")" ] || fail "fixture: same slug"; }
+test_quote_in_root_name_found() { fx_new; r=$(fx_project 'w"s' 're"po'); e="${r//\"/\\\"}"
+                         fx_chat "$r" s1 3 "$e"; fx_chat "$r/re\"po" s2 3 "$e/re\\\"po"
+                         assert_eq ".	$(mk_slug "$r")	all
+re\"po	$(mk_slug "$r/re\"po")	all" "$(mk_discover_chats "$r" | sort)"
+                         out=$(mk_export "$r" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         assert_contains "$out" "chats_total=2"; assert_contains "$(tar -tzf "$p")" "s1.jsonl"; assert_contains "$(tar -tzf "$p")" "s2.jsonl"; }
+test_stamp_unescapes_json() { _mk_stamp_into '"cwd":"/a/b\\\"c\\\\d\"e"'; assert_eq '/a/b\"c\\d"e' "$MK_R"
+                         _mk_stamp_into '"cwd":"C:\\Users\\x"'; assert_eq 'C:\Users\x' "$MK_R"; }
