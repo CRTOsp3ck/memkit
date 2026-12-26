@@ -22,3 +22,11 @@ assert_exit() {
     fail "expected exit $want, got $got: $*"
   fi
 }
+
+# assert_contains <haystack> <needle>
+assert_contains() {
+  case "$1" in
+    *"$2"*) ;;
+    *) fail "expected to contain: [$2]  got: [$1]" ;;
+  esac
+}
