@@ -1,0 +1,306 @@
+# Portable project memory for Claude Code — design
+
+Date: 2026-12-26
+Working name: `memkit` (my call; rename freely)
+Status: draft, waiting for approval
+
+## 1. Intent
+
+Two problems, one plugin.
+
+1. **Memory is unstructured and hidden.** Claude Code keeps each project's memory in a flat folder under `~/.claude/projects/<path-as-name>/memory/`. On a big project this becomes one long list (the `esl` project has 47 files in one folder). It is also split: a project that is a plain folder holding several git repos gets a separate hidden memory folder per repo.
+2. **Projects are stuck on one device.** Memory and chats are keyed by the full folder path, so they do not follow the project to another machine. The user has moved chats from a Windows machine to a Mac by hand before.
+
+The user wants:
+
+- Memory that lives inside the project folder, with a clear structure, where the project's `CLAUDE.md` is only a short entry point.
+- Control, per project, over how Claude files memories. This matters most on large codebases and codebases with many file formats (game development is the named example).
+- A way to pack one project's memory and chats, carry the pack by hand to another device, unpack it, and **reopen old chats and carry on**.
+
+"Sync" here means copy and paste by hand. It does not mean live sync.
+
+## 2. Goals, non-goals, anti-goals
+
+### Goals
+
+- G1. Memory for a project lives at `<project>/.claude/memory/`, grouped into areas.
+- G2. Each project has its own map of areas. Claude drafts the map; the user approves it.
+- G3. `CLAUDE.md` at the project root is a short entry point.
+- G4. One command packs a project's memory and chats into a single file. One command unpacks it on another device.
+- G5. After unpacking, old chats reopen with `claude --resume` and can be continued.
+- G6. Works on macOS and on Windows under Git Bash, in both directions, with a different username and folder layout on each side.
+- G7. Memories can be reviewed and kept current on demand.
+
+### Non-goals (version 1)
+
+- Live or background sync, servers, cloud storage.
+- Other AI tools. Claude Code only.
+- Encrypting the pack.
+- Merging two copies of the same chat that were continued separately on two devices.
+- Rewriting paths inside chat text.
+- Carrying rewind checkpoints (`~/.claude/file-history`) or prompt history (`~/.claude/history.jsonl`).
+- The user-level (global) memory and `~/.claude/CLAUDE.md`. This is per project only.
+- Scanning the pack for secrets.
+
+### Anti-goals (would make it a failure even if it works)
+
+- Overwriting a memory or a chat without a backup and without telling the user.
+- Changing a shared `.gitignore`, or causing memory to be committed into a team repo.
+- Leaving Claude Code's own memory broken if the plugin is removed. Memory must stay plain markdown that built-in memory can still read and write.
+- Blocking work in order to file a memory.
+
+## 3. Constraints and facts
+
+Checked on the user's Mac (Claude Code 2.1.358) and against the Claude Code memory docs.
+
+- Chats are stored at `~/.claude/projects/<name>/<session-id>.jsonl`. Some chats also have a side folder `~/.claude/projects/<name>/<session-id>/` (subagent logs).
+- `<name>` is the full path of the folder Claude was started in, with every character that is not a letter or digit replaced by `-`. Confirmed on macOS: `/private/tmp/.../other-device/proj` became `-private-tmp-...-other-device-proj`. Not confirmed on Windows.
+- The setting `autoMemoryDirectory` moves memory. It must be an absolute path or start with `~/`. Relative paths are not accepted. It can be set in a project's `.claude/settings.local.json`.
+- At session start Claude Code loads the first 200 lines or 25 KB of `MEMORY.md` from the memory folder. Other files in the folder are read on demand.
+- Claude Code adds fields to a memory file's frontmatter after it is written (`node_type`, `originSessionId`, `modified`). So frontmatter is not fully under our control, but a "last changed" time is free.
+- A session started in a child folder does **not** pick up the parent folder's `.claude/settings.local.json`. Without its own pointer, a child git repo uses its own hidden memory folder.
+- Chat records contain the account id, the organisation id, and anything pasted into the chat. A pack is private data.
+- Two of the user's real projects (`~/bp/esl`, `~/dev/viibe`) are plain folders that each hold several git repos. The project root is not itself a repo.
+- Claude Code deletes chats older than the `cleanupPeriodDays` setting (default 30 days; the user's Mac has 365). Memory files are not swept. An imported old chat that keeps its original file time can therefore be deleted on a device with a short period.
+
+### Results of the throwaway test
+
+Proven:
+
+- An old chat copied byte-for-byte into a different project folder reopened with `claude -p --resume <id>`, recalled its history, and continued in the same file. The old path stamps were left as they were; new records got the new path. The chat had been written by an older version (2.1.301). **No rewriting of chat files is needed.**
+- With `autoMemoryDirectory` pointing at `<project>/.claude/memory/`, the index loaded from there.
+- Claude followed the chain index → area index → memory file and found a planted fact.
+- Asked to save a new memory, Claude read `map.md`, put the file in the right area folder, added a line to that area's index, left the top index alone, and wrote nothing to the old hidden folder. This was on Haiku, the weakest model.
+- A child git repo given its own pointer loaded the workspace memory index.
+
+Not proven:
+
+- Rule files tied to file patterns (`.claude/rules/*.md` with `paths:`) did not load in the test, and neither did the test folder's `CLAUDE.md`. The likely cause is that the test folder had never passed the workspace trust prompt. No verdict either way.
+- In the child repo run the index loaded, but the model stopped before opening an area file. It is not known whether that was the weak model or a limit on reading outside the child repo.
+- Nothing was tested on Windows.
+- Only resume by session id was tested, not the interactive chat picker.
+- Only older-to-newer Claude Code versions were tested.
+
+## 4. Approaches
+
+Three ways were considered.
+
+1. **Plugin that rides on built-in memory (chosen).** Claude Code's own memory keeps doing the writing and loading. The plugin points it at the project folder and steers it with a map and indexes. The plugin adds commands and one script. Least code. The risk is that it relies on Claude Code's memory behaviour staying as it is.
+2. **Own memory system with built-in memory turned off.** The plugin would inject and write everything itself. Full control, and it could serve other AI tools later. Far more to build and keep working, and it throws away what the test showed already works.
+3. **A loose skill and a script, no plugin.** Simplest to make. It would have to be copied by hand to every device and has no clean way to update.
+
+The user picked 1. The test proved its two risky parts (chat reopen, and filing by map).
+
+## 5. Design
+
+### 5.1 What "project" means
+
+The **project root** is the folder the user names when running setup.
+
+- If it is a plain folder holding git repos (a workspace), memory is at the workspace level and covers every repo inside. This is the main case and the user's choice.
+- If it is a single git repo, memory is in that repo and is kept out of git (section 5.4).
+
+The **child repos** of a project are the git repos found inside the project root. Depth to search is left to the builder; two levels covers the user's real projects.
+
+### 5.2 Layout
+
+```
+<project>/
+  CLAUDE.md                  short entry point
+  .claude/
+    settings.local.json      holds autoMemoryDirectory for this device
+    memory/
+      MEMORY.md              header + list of areas. No memory lines.
+      map.md                 the control file for this project
+      working-rules/         how the user wants work done here
+        INDEX.md
+        <memory>.md
+      <area>/                one folder per area in the map
+        INDEX.md
+        <memory>.md
+      unsorted/              memories that fit no area yet
+        INDEX.md
+      archive/               retired memories. Not listed in any index.
+```
+
+Same in every project: this layout, the header text of `MEMORY.md`, the areas `working-rules/`, `unsorted/` and `archive/`, and the format of `map.md`.
+
+Different per project: the other areas. For `esl` they would be topics such as `promo`, `adaptor`, `pipeline`. For a game they would be formats such as `shaders`, `levels`, `art-pipeline`.
+
+### 5.3 The files
+
+**`MEMORY.md`** is the only file loaded at every session start, so it carries the rules. It has a fixed header written by the plugin, then one line per area. The header says, in plain words:
+
+- memories are filed by area; read `map.md` before saving one;
+- save each memory as one file in its area folder and add one line to that area's `INDEX.md`;
+- do not add memory lines to this file;
+- when starting work in an area, read that area's `INDEX.md`;
+- if a memory fits no area, save it under `unsorted/` and ask the user about a new area when it does not interrupt the task.
+
+It must stay well under 200 lines and 25 KB.
+
+**`map.md`** lists, for each area: its name, what belongs in it, and which file patterns or topics mean "you are working in this area". It also states the two rules for dated memories (below).
+
+**Area `INDEX.md`** has an optional short section at the top, "Always for this area", for standing notes moved out of a long `CLAUDE.md`. Below that, one line per memory: link and a one-line hook.
+
+**Memory files** keep the built-in format (frontmatter with `name`, `description`, `metadata.type`, then the body). A memory about an event that will go stale (a cutover, an outage, a site being offline) carries a line in the body: `**Review by:** YYYY-MM-DD`. It is in the body, not the frontmatter, because Claude Code rewrites frontmatter.
+
+**`CLAUDE.md`** at the project root keeps only: what the project is, the commands needed to work in it, hard rules that apply everywhere, the list of areas, and a pointer to `.claude/memory/MEMORY.md`.
+
+### 5.4 Pointers and keeping memory out of git
+
+`autoMemoryDirectory` needs an absolute path, and that path differs per device. So it is written per device, never carried between devices:
+
+- in `<project>/.claude/settings.local.json`;
+- in `<child repo>/.claude/settings.local.json` for every child repo, pointing at the same project memory folder.
+
+These files may already exist with other settings in them (the `esl` one does). The key is **added**; the file is never replaced.
+
+For every git repo touched (a child repo, or the project root when it is itself a repo), make sure `.claude/settings.local.json` — and `.claude/memory/` when memory is inside that repo — is ignored by adding lines to that repo's `.git/info/exclude`. The shared `.gitignore` is not touched. If the path is already ignored, nothing is added.
+
+If the user has `permissions.blockReadsOutsideWorkingDirectories` turned on, a child repo's pointer to a folder outside the repo will not be honoured. Setup should detect this and say so.
+
+**Child repo access is the first thing to prove in the build.** Before anything else is built on it, check on a real, trusted project that a session started in a child repo can read and write area files in the project memory folder. If it cannot:
+
+1. setup also adds the project memory folder to that child repo's allowed folders (`permissions.additionalDirectories`) in its `settings.local.json`. This is local to the device and covers only the memory folder;
+2. if that is not enough either, setup says so plainly and tells the user that memory works only for sessions started at the project root. It does not fall back to per-repo memory.
+
+Sessions started in a subfolder that is not a git repo get no pointer and keep using their own hidden folder. That is a known limit for version 1. Setup accepts extra subfolders to point, when the user names them.
+
+### 5.4a Per-device record
+
+`<project>/.claude/memkit.local` is a small plain-text file the plugin keeps on each device. It is never packed and is git-excluded like the pointers. It records:
+
+- a project id (also stored in the memory folder, so it travels) — used to check that a pack belongs to this project;
+- the hidden chat folders known to belong to this project on this device, each with its group (its path relative to the project root);
+- the old hidden memory folders that have already been sorted into the project memory.
+
+It exists because chats that arrive by import keep the other device's path stamps, so stamps alone cannot say they belong here.
+
+### 5.5 Commands
+
+The plugin is called `memkit` and gives four user-run commands. Each is a skill in the plugin. Claude does the parts that need judgement; a shell script does the bulk copying.
+
+**`/memkit:setup`** — run once per project per device.
+
+1. Work out the project root and its child repos.
+2. If `.claude/memory/map.md` does not exist yet: scan the project (folders, file types), read existing memories from the hidden folders that belong to this project, and propose a `map.md`. The user edits or approves.
+3. Sort in old memories. This runs whenever this device has a hidden memory folder for the project that the per-device record does not list as done — whether or not `map.md` already existed. Old memories are **copied** into the areas, never moved; the hidden folder stays untouched as the backup and is then listed as done. A memory whose file name already exists in the project memory is handled by the import rule for same-name files (below). If the old memories do not fit the existing map, Claude proposes map changes first.
+4. If `CLAUDE.md` is long, propose a shorter one and show where each moved part would go (an area's "Always for this area" section). Change it only when the user approves the diff. `CLAUDE.md` files inside child repos are not changed.
+5. Write the pointers and git exclude lines for this device (5.4), and the per-device record (5.4a).
+6. Report what was done.
+
+So on a second device that already has its own hidden memories, running import and then setup (or setup alone after copying the project folder) brings those memories in too.
+
+**`/memkit:review`** — run when the user wants.
+
+- Lists memories to look at, soonest first: past their `Review by` date, then oldest `modified`.
+- For each, Claude checks it against the current code and files and proposes keep, update, or archive. The user approves.
+- Archive means move to `archive/` and remove the index line. Nothing is deleted.
+- Also repairs drift: memory lines that ended up in `MEMORY.md`, memory files with no index line, index lines with no file, and anything waiting in `unsorted/`.
+
+Apart from review, Claude fixes a memory on the spot when it uses one and finds it wrong. That is built-in behaviour and the `MEMORY.md` header restates it.
+
+**`/memkit:export`** — makes one pack file for the project.
+
+- Contents: the memory folder, the project root `CLAUDE.md`, all chats for the project root and its child repos with their side folders, and a manifest.
+- Chats are grouped in the pack by the path of their folder **relative to the project root** (`.` for the root, `bp-ropi-esl-adaptor` for a child), never by absolute path.
+- The manifest records: pack format version, export date, source system, source project path, Claude Code version, and the list of groups with chat counts.
+- Which hidden chat folders belong to the project: a folder belongs if it is listed in the per-device record (5.4a), **or** if any chat in it has a path stamp (`cwd`) that is the project root or inside it. Membership is per folder, not per chat. A folder found by stamps is added to the record. This catches chats started in subfolders, and chats that arrived by import and were never continued here.
+- The user can name extra hidden folders to include (for example chats from a folder that has since been moved). They go into the root group unless the user names another group.
+- Default is all chats. An option limits it to chats changed since a date.
+- The pack is a `.tar.gz` written to a place the user chooses, default the project root's parent folder. File times are kept, so "most recent chat" order survives.
+- Before finishing, print a clear warning that the pack holds account ids and everything pasted into those chats, and is for the user's own devices only.
+
+**`/memkit:import <pack>`** — run inside a Claude session started in the project root on the destination device.
+
+1. Read the manifest. Stop if the pack's project id differs from this project's, unless the user confirms. Warn if this device's Claude Code is older than the one that made the pack. Warn if the pack was made under a different Claude account than the one signed in here.
+2. Memory:
+   - if the project has no memory folder, unpack it;
+   - if it has one, back it up first, then go file by file. **A memory's file name is its identity, wherever it sits**: look for the same file name in every area and in `archive/`.
+     - Not found anywhere: copy it in, into the area it came from.
+     - Found with the same content: skip. Its local place wins, so a memory archived or moved to another area here stays archived or moved.
+     - Found with different content: keep the local one and place the incoming one beside it as `<name>.incoming.md`. Claude then proposes a merge for each such pair, using the `modified` times to say which is newer; the user approves.
+   - indexes and `map.md` are merged by Claude and shown to the user, not copied over.
+   This rule is what makes repeated trips in both directions safe without keeping a record of the last transfer. Nothing is ever deleted (retired memories go to `archive/`), so an archived memory cannot come back as "new".
+3. `CLAUDE.md`: if missing, unpack it; if present and different, show the diff and ask.
+4. Chats: for each group, work out the destination hidden folder (below) and copy in every chat and side folder that is not already there. If a chat with the same id exists and is identical, skip it. If one is a longer copy of the other, keep the longer (back up the shorter). If they differ in any other way, keep the local one, leave the incoming one in a `conflicts` folder next to the pack, and report it.
+   - If a group's folder does not exist inside the project root on this device (the child repo is missing or named differently), ask the user: map it to another folder, import it anyway under the same relative path, or skip it.
+   - Add every destination folder to the per-device record.
+   - Read this device's `cleanupPeriodDays`. If the pack holds chats older than that, say how many and that Claude Code may delete them, and offer the choice: raise the setting, or leave it. Do not change the setting without the user's yes.
+5. Run the pointer and git exclude steps from setup (5.4).
+6. Report: chats added, skipped, conflicts, memories added and merged, and how to reopen (`claude --resume`).
+
+**Working out the destination hidden folder.** Do not rebuild the name from the path by rule alone, because the rule is unconfirmed on Windows. The import runs inside a live session, and that session's own chat file already sits in the correct hidden folder for the project root. Find it by the current session id (available to the shell as `CLAUDE_CODE_SESSION_ID`). A child group's folder is that name plus `-` plus the child's relative path with non-alphanumerics turned into `-`. Create it if it does not exist.
+
+### 5.6 The script
+
+One shell script does packing and unpacking. It must run under macOS zsh/bash and Windows Git Bash using only tools both have (`tar`, `cp`, `grep`, `find` and the like). No Python or Node. It honours `CLAUDE_CONFIG_DIR` if set. Hidden folder names start with `-`, so every path passed to a tool must be written so it cannot be read as an option.
+
+The script does only mechanical work: find, copy, pack, unpack, compare. Editing JSON settings files, drafting maps, and merging memories are done by Claude through the commands, not by the script.
+
+### 5.7 Installing
+
+The plugin lives in its own git repo with the standard plugin files, and is installed on each device from that repo or from a local copy of the folder. A locked-down work laptop may only allow the local-folder route; both must work.
+
+### 5.8 Working on a restricted device
+
+The user's answer: both devices sign in to the same Claude account. The Windows machine may or may not be managed by a company policy, so the plugin must be flexible. It must not assume it can do everything, and must not fail as a whole when one part is blocked.
+
+Three levels. Each device lands on the highest one it allows; setup and import find out which and say so.
+
+| Level | What the device allows | What works |
+|---|---|---|
+| Full | plugin installs, memory setting is honoured | everything in this design |
+| Chats plus read-only memory | plugin installs, memory setting is blocked or ignored | chats pack, unpack and reopen. The memory folder still travels and sits in the project. `CLAUDE.md` points at it, so Claude can read it on demand. New memories go to the hidden folder as before; setup's sort-in step brings them across later, on this device or after the next trip. |
+| Script only | plugin cannot be installed | the script is run by hand from the shell, with no Claude session. Chats pack, unpack and reopen. Memory files are copied; same-name files that differ are set aside as `.incoming.md` for a later merge on a device that has the plugin. |
+
+What this asks of the build:
+
+- **The script must work by itself.** Everything mechanical about chats and memory files is in the script and can be run without Claude. The commands call the same script and add the judgement steps on top.
+- **Finding the destination folder without a live session.** In script-only mode there is no session id. The script rebuilds the hidden folder name by the rule and uses it only if that folder already exists. If it does not, it tells the user to start Claude once in the project folder and run the script again. It does not guess.
+- **How to tell whether the memory setting is honoured.** After setup writes the pointer, the next session's context states which memory folder it was told to use. Setup, when re-run, compares that with the project memory folder and reports the level. (In the test, Claude could state this path reliably.)
+- A blocked or missing part is reported in plain words with what still works. It is never a silent skip.
+
+## 6. Testing
+
+- The script: automated tests using made-up chat and memory fixtures. Cover: round trip to a different path; child groups; folder names starting with `-`; chat with a side folder; same-id chat that is identical, longer, and different; existing memory folder; file times kept.
+- The commands: tried by hand on a scratch project, then on one real project with the old hidden folders kept as backup.
+- Recheck the two open test items on a real, trusted project during the build: (a) a session started in a child repo can open area files in the project memory folder; (b) whether file-pattern rules load. The design does not depend on (b). If (b) works, it may be added later as an extra trigger for reading an area index.
+- Windows: the user runs export and import under Git Bash on the Windows machine. This cannot be tested from the Mac.
+- Each of the three levels in 5.8 is tried on the Mac by blocking the part in question (plugin not installed; memory setting removed).
+- Reopening a chat under a different Claude account is unproven and not needed: both devices use the same account. Import still warns if the accounts differ.
+
+## 7. Calls I made (not decided by the user)
+
+- The working name `memkit` and the four command names.
+- The three fixed areas `working-rules/`, `unsorted/`, `archive/`.
+- `Review by` as a line in the body rather than in the frontmatter.
+- The pack includes the memory folder and the root `CLAUDE.md`, not only chats, so a fresh `git clone` on the other device still gets them.
+- No encryption; a warning instead.
+- Chats that differ on both sides are never merged or overwritten; the incoming copy is set aside and reported.
+- Memory conflicts on import are kept side by side and merged by Claude with approval.
+- The old hidden memory folders are kept as the backup after setup, not deleted.
+- `CLAUDE.md` is only ever changed through a diff the user approves; child repo `CLAUDE.md` files are left alone.
+- Shell only for the script.
+- Import finds the destination folder from the live session rather than by rebuilding the name.
+
+Added after the reviewer's read:
+
+- A per-device record file (5.4a), so chats that arrived by import are still found by the next export.
+- If a child repo session cannot reach the memory folder, setup adds that one folder to the child repo's allowed folders on this device. No fallback to per-repo memory.
+- Setup sorts in old hidden memories on every device that has them, by copying, not moving.
+- A memory's file name is its identity across areas and the archive. This is what lets packs go back and forth many times.
+- When a child folder is missing on the destination, import asks rather than guesses.
+- Import warns about the chat clean-up period and never changes that setting by itself.
+- Sessions started in a subfolder that is not a git repo are a known limit.
+- How "be flexible" is met: the three levels in 5.8, and a script that works without Claude.
+
+## 8. Left to the builder
+
+- Exact wording of the `MEMORY.md` header and the `map.md` format, as long as the behaviour in 5.3 holds on the weakest model.
+- How deep to search for child repos.
+- Where backups are stored and how they are named.
+- Test tooling for the shell script.
+- Internal layout of the pack file and of the plugin repo.
+- Whether export and import are one script with two modes or two scripts.
