@@ -162,3 +162,39 @@ test_resolve_incoming_refuses() { fx_new; r=$(fx_project p); m="$r/.claude/memor
                          assert_exit 2 mk_resolve_incoming "$r" .claude/memory/promo/none.incoming.md
                          assert_exit 2 mk_resolve_incoming "$FX/nope" x.incoming.md; assert_exit 2 mk_resolve_incoming "$r"
                          assert_file "$m/promo/b.incoming.md"; assert_file "$FX/out.incoming.md"; assert_no_file "$r/.claude/memkit-backups"; }
+
+# backup: an exact copy into the backups folder before a file is changed; the source stays.
+test_backup_copy_identical() { fx_new; r=$(fx_project p); printf 'line one\nline two\n' > "$r/CLAUDE.md"; touch -t 202001020304 "$r/CLAUDE.md"; cp -p "$r/CLAUDE.md" "$FX/orig"
+                         out=$(mk_backup "$r" CLAUDE.md) || fail "backup failed"; dest="${out#backup	}"
+                         assert_eq "backup	$dest" "$out"
+                         case "$dest" in "$r/.claude/memkit-backups/"[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]"/CLAUDE.md") ;;
+                           *) fail "unexpected destination: $dest" ;; esac
+                         cmp -s -- "$FX/orig" "$dest" || fail "copy differs"; cmp -s -- "$FX/orig" "$r/CLAUDE.md" || fail "source changed"
+                         { [ "$dest" -nt "$r/CLAUDE.md" ] || [ "$r/CLAUDE.md" -nt "$dest" ]; } && fail "file time not kept"; return 0; }
+test_backup_path_with_spaces() { fx_new; r=$(fx_project "my p" "re po"); _mf "$r/re po/.claude/settings.local.json" '{ "a": 1 }'
+                         out=$(mk_backup "$r" "$r/re po/.claude/settings.local.json") || fail "backup failed"; dest="${out#backup	}"
+                         case "$dest" in "$r/.claude/memkit-backups/"*"/re po/.claude/settings.local.json") ;; *) fail "unexpected destination: $dest" ;; esac
+                         assert_eq '{ "a": 1 }' "$(cat "$dest")"; assert_file "$r/re po/.claude/settings.local.json"; }
+test_backup_same_second_never_overwrites() { fx_new; r=$(fx_project p); i=0
+                         while [ $i -lt 5 ]; do
+                           i=$((i + 1)); s1=$(date +%Y%m%d-%H%M%S)
+                           _mf "$r/CLAUDE.md" OLD; o1=$(mk_backup "$r" CLAUDE.md); _mf "$r/CLAUDE.md" NEW; o2=$(mk_backup "$r" CLAUDE.md)
+                           [ "$(date +%Y%m%d-%H%M%S)" = "$s1" ] && break
+                         done
+                         d1="${o1#backup	}"; assert_eq "backup	$d1.1" "$o2"; assert_eq OLD "$(cat "$d1")"; assert_eq NEW "$(cat "$d1.1")"; }
+test_backup_refuses() { fx_new; r=$(fx_project p); _mf "$FX/out.md" O; _mf "$r/real.md" R; ln -s "$r/real.md" "$r/link.md"; mkdir -p "$r/dir"
+                         assert_exit 2 mk_backup "$r" "$FX/out.md"; assert_exit 2 mk_backup "$r" ../out.md; assert_exit 2 mk_backup "$r" "$r/../out.md"
+                         assert_exit 2 mk_backup "$r" sub/../real.md; assert_exit 2 mk_backup "$r" none.md; assert_exit 2 mk_backup "$r" link.md
+                         assert_exit 2 mk_backup "$r" dir; assert_exit 2 mk_backup "$FX/nope" real.md; assert_exit 2 mk_backup "$r"
+                         assert_no_file "$r/.claude/memkit-backups"; assert_file "$r/real.md"; assert_file "$r/link.md"; }
+test_backup_cli() { fx_new; r=$(fx_project p); _mf "$r/CLAUDE.md" C
+                         out=$(bash "$ROOT/scripts/memkit.sh" backup "$r" CLAUDE.md) || fail "cli backup failed"; assert_eq C "$(cat "${out#backup	}")"
+                         assert_exit 2 bash "$ROOT/scripts/memkit.sh" backup "$r"; }
+
+# A second set-aside copy is named <name>.2.incoming.md: still a set-aside copy everywhere.
+test_numbered_incoming_is_a_set_aside_copy() { _mem_setup; _mf "$m/promo/x.md" $'---\nname: x\n---\nbody'; _mf "$m/promo/INDEX.md" "- [x](x.md)"
+                         _mf "$m/promo/x.2.incoming.md" $'---\nname: x\n---\n**Review by:** 2000-01-01'
+                         assert_eq "undated		promo/x.md" "$(mk_review_list "$m" 2026-12-26 | cut -f1,2,4)"
+                         _mf "$inc/promo/y.2.incoming.md" Y; out=$(mk_memory_merge "$inc" "$m" "$b"); assert_contains "$out" "memory_added=0"; assert_no_file "$m/promo/y.2.incoming.md"
+                         out=$(mk_resolve_incoming "$r" .claude/memory/promo/x.2.incoming.md) || fail "resolve refused x.2.incoming.md"
+                         assert_no_file "$m/promo/x.2.incoming.md"; assert_contains "$out" "/resolved/.claude/memory/promo/x.2.incoming.md"; }

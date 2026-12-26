@@ -281,32 +281,61 @@ EOF2
   return 0
 }
 
+# _mk_rel_inside <root> <path>: prints <path> relative to <root> (an existing absolute folder). <path> is
+# relative to <root> or absolute inside it, with no ".." part and not the root itself. Returns 2 otherwise.
+_mk_rel_inside() {
+  local rel
+  case "$2" in
+    /*|[A-Za-z]:*) rel=$(mk_rel_path "$1" "$2") || { echo "memkit: not inside $1: $2" >&2; return 2; } ;;
+    *) rel="${2#./}" ;;
+  esac
+  case "/$rel/" in
+    //|/./|*/../*) echo "memkit: not a file inside $1: $2" >&2; return 2 ;;
+  esac
+  printf '%s\n' "$rel"
+}
+
+# _mk_free_path <path>: <path> if nothing is there, else the first free <path>.1, <path>.2, ...
+_mk_free_path() {
+  local n=1
+  if [ ! -e "$1" ] && [ ! -L "$1" ]; then printf '%s\n' "$1"; return 0; fi
+  while [ -e "$1.$n" ] || [ -L "$1.$n" ]; do n=$((n + 1)); done
+  printf '%s\n' "$1.$n"
+}
+
+# mk_backup <root> <path>: copies a regular file inside <root> (file time kept) to
+# <root>/.claude/memkit-backups/<stamp>/<same relative path>. The source is not touched; nothing is overwritten.
+mk_backup() {
+  [ $# -eq 2 ] || { echo "usage: memkit.sh backup <root> <path>" >&2; return 2; }
+  local root rel dest
+  root=$(mk_abs_path "${1%/}")
+  [ -d "$root" ] || { echo "memkit: not a folder: $root" >&2; return 2; }
+  rel=$(_mk_rel_inside "$root" "$2") || return 2
+  if [ -L "$root/$rel" ] || [ ! -f "$root/$rel" ]; then
+    echo "memkit: not a regular file: $root/$rel" >&2
+    return 2
+  fi
+  dest=$(_mk_free_path "$root/.claude/memkit-backups/$(date +%Y%m%d-%H%M%S)/$rel")
+  mkdir -p -- "$(dirname "$dest")" || { echo "memkit: could not make the backups folder for $dest" >&2; return 1; }
+  MK_CP_STOPPED="backup not made" _mk_cp -p "$root/$rel" "$dest" || return 1
+  printf 'backup\t%s\n' "$dest"
+}
+
 # mk_resolve_incoming <root> <path>: moves a set-aside copy (*.incoming.md or *.incoming) inside <root>
 # to <root>/.claude/memkit-backups/<stamp>/resolved/<same relative path>. Never deletes, never overwrites.
 mk_resolve_incoming() {
   [ $# -eq 2 ] || { echo "usage: memkit.sh resolve-incoming <root> <path>" >&2; return 2; }
-  local root rel name dest n
+  local root rel name dest
   root=$(mk_abs_path "${1%/}")
   [ -d "$root" ] || { echo "memkit: not a folder: $root" >&2; return 2; }
-  case "$2" in
-    /*|[A-Za-z]:*) rel=$(mk_rel_path "$root" "$2") || { echo "memkit: not inside $root: $2" >&2; return 2; } ;;
-    *) rel="${2#./}" ;;
-  esac
-  case "/$rel/" in
-    //|/./|*/../*) echo "memkit: not a file inside $root: $2" >&2; return 2 ;;
-  esac
+  rel=$(_mk_rel_inside "$root" "$2") || return 2
   name="${rel##*/}"
   case "$name" in
     ?*.incoming.md|?*.incoming) ;;
     *) echo "memkit: not a set-aside copy (*.incoming.md or *.incoming): $2" >&2; return 2 ;;
   esac
   [ -f "$root/$rel" ] || { echo "memkit: no such file: $root/$rel" >&2; return 2; }
-  dest="$root/.claude/memkit-backups/$(date +%Y%m%d-%H%M%S)/resolved/$rel"
-  if [ -e "$dest" ] || [ -L "$dest" ]; then
-    n=1
-    while [ -e "$dest.$n" ] || [ -L "$dest.$n" ]; do n=$((n + 1)); done
-    dest="$dest.$n"
-  fi
+  dest=$(_mk_free_path "$root/.claude/memkit-backups/$(date +%Y%m%d-%H%M%S)/resolved/$rel")
   mkdir -p -- "$(dirname "$dest")" || return 1
   mv -- "$root/$rel" "$dest" || { echo "memkit: could not move $root/$rel" >&2; return 1; }
   printf 'moved\t%s\n' "$dest"
