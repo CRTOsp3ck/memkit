@@ -75,11 +75,26 @@ Proven:
 
 Not proven:
 
-- Rule files tied to file patterns (`.claude/rules/*.md` with `paths:`) did not load in the test, and neither did the test folder's `CLAUDE.md`. The likely cause is that the test folder had never passed the workspace trust prompt. No verdict either way.
-- In the child repo run the index loaded, but the model stopped before opening an area file. It is not known whether that was the weak model or a limit on reading outside the child repo.
+- (Both items that stood here were settled by the gate check below.)
 - Nothing was tested on Windows.
 - Only resume by session id was tested, not the interactive chat picker.
 - Only older-to-newer Claude Code versions were tested.
+
+### Results of the gate check (run during the build, on a trusted folder)
+
+A workspace folder with one child git repo, memory at the workspace level, a pointer in the child repo's `settings.local.json`. Sessions run on Haiku. The first test's two open items were caused by its folder never having passed the trust prompt.
+
+| Check | Result |
+|---|---|
+| A session started in the child repo reads project memory (index → area index → memory file) | yes |
+| A session started in the child repo saves a new memory into the right area and updates that area's index | yes |
+| The child repo needs the memory folder added to its allowed folders | no, for the file tools (Read, Write, Edit) |
+| The workspace `CLAUDE.md` loads in a session started in the child repo | yes |
+| A rule file tied to a file pattern loads when a matching file is read | yes, from the workspace root and from the child repo |
+
+One limit seen: in the child repo, shell commands that reach into the workspace memory folder (`cd`, `ls`) were refused because the folder is outside the working directory. The file tools were not affected. Whether this affects a skill running the script against the memory folder from a child repo is checked during the command trials.
+
+Trust is inherited: a plain folder under an already trusted folder shows no prompt; a git repo inside it shows its own.
 
 ## 4. Approaches
 
