@@ -85,7 +85,7 @@ Do this before anything is created or changed. It is safe to run again, and work
 
 > **STOP** (only if you showed the `permissions.additionalDirectories` change). On a clear yes: if the file exists, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" backup "<root>" "<root>/<repo>/.claude/settings.local.json"` (if it fails, add nothing), then add the entry (Edit, or Write when the file does not exist); tell the user it was added and ask them to start a new session and run `/memkit:setup` again (best at `<root>`). On anything else: add nothing, and tell the user that it was not added, so sessions started in `<repo>` will not see the project memory on this device; setup can be run from a session started at `<root>`. In both cases, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" git-exclude "<root>/<repo>" .claude/settings.local.json`, then end the run, listing every file created or changed and every backup made.
 
-2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" map.md`. If it prints nothing, there is no map yet: run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" init-memory "<root>"`. It makes the folder skeleton and leaves anything already there as it is.
+2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" map.md`. If no line it prints is exactly `map.md`, there is no map yet: run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" init-memory "<root>"`. It makes the folder skeleton and leaves anything already there as it is.
 
 ## 4. Pointers
 
@@ -125,7 +125,7 @@ Your own context for this session names the folder your auto memory is kept in. 
 
 > **STOP.** Wait until the user edits or approves the map. Apply their edits and show it again until they approve.
 
-5. Write the approved map to `<memory>/map.md`. For each area except `working-rules`, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" add-area "<memory>" "<area>" "<what belongs, in one line>"`.
+5. Write the approved map to `<memory>/map.md` (if a `map.md` is there already, back it up first). Back up `<memory>/MEMORY.md` with `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" backup "<root>" "<memory>/MEMORY.md"`. Then, for each area except `working-rules`, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" add-area "<memory>" "<area>" "<what belongs, in one line>"`.
 
 ## 7. Sort in old memories
 
@@ -138,7 +138,7 @@ This step runs on every setup run that gets this far, whether or not the map is 
    - whether it is about a dated event that will go stale (a cutover, an outage, a site being offline, a deadline), and if so its review date (the date it should be checked again).
 4. If any memory fits no area, propose map changes (a new area, or a wider description for one), or `unsorted` for it. If any dated memory has no clear review date, ask for it. Put all of this in one message, and say the user may also leave any memory out.
 
-> **STOP** (only if step 7.4 asked something). Wait for the answers. To apply approved map changes, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" backup "<root>" "<memory>/map.md"`, then Edit the map, and for each new area run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" add-area "<memory>" "<area>" "<what belongs, in one line>"`.
+> **STOP** (only if step 7.4 asked something). Wait for the answers. To apply approved map changes, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" backup "<root>" "<memory>/map.md"`, then Edit the map. If there is a new area, back up `<memory>/MEMORY.md` the same way (once per run is enough), then for each new area run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" add-area "<memory>" "<area>" "<what belongs, in one line>"`.
 
 5. Handle each file `<name>.md` in turn:
    1. If the user chose to leave it out, do not copy it.
@@ -148,7 +148,7 @@ This step runs on every setup run that gets this far, whether or not the map is 
    3. Then run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" mark-sorted "<root>" "<hidden>" "<name>.md"`. Do this for every file, also one left out or not copied, so it is not offered again. Tell the user which ones were left out.
 6. For each set-aside copy you wrote: show both versions, say which `modified` time in the frontmatter is newer, and propose one merged text.
 
-> **STOP** (only if step 7.6 has merges). For each merge the user approves: run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" backup "<root>" "<memory>/<path of the local file>"`, then Edit the local file to the merged text, then run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" resolve-incoming "<root>" "<path of the set-aside copy>"`. It moves the copy into `<root>/.claude/memkit-backups/` and prints where. Leave the ones the user does not approve as they are; `/memkit:review` lists them later.
+> **STOP** (only if step 7.6 has merges). For each merge the user approves: run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" backup "<root>" "<memory>/<path of the local file>"`, then Edit the local file to the merged text, then run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" resolve-incoming "<root>" "<memory>/<path of the set-aside copy>"`. It moves the copy into `<root>/.claude/memkit-backups/` and prints where. Leave the ones the user does not approve as they are; `/memkit:review` lists them later.
 
 ## 8. Root CLAUDE.md
 

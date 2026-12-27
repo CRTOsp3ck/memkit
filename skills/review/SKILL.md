@@ -52,7 +52,7 @@ This keeps the project's memory folder, `<root>/.claude/memory/`, in order. Firs
    Ask if this is the right project.
 
 > **STOP.** Change nothing until the user answers. Then:
-> - a clear yes to `<root>`, only when `root_is_home=no`: go on with step 2;
+> - a clear yes to `<root>`, only when the latest `find-root` run in this step printed `root_is_home=no`: go on with step 2;
 > - only when you asked which folder is the project, `<start>`: take `<start>` as `<root>` and start again at step 1.2;
 > - another folder named as the root: it is used as named. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<folder>" --named` (for a relative path, `"<start>/<folder>"`). With `--named`, the folder itself is the root. If it exits 2, tell the user it is not a folder and ask again, at this STOP. If it prints `root_is_home=yes`, tell the user the home folder cannot be a project and ask again, at this STOP. Otherwise take its `root` value as `<root>` and start again at step 1.2;
 > - anything else, or no clear answer: end the run; nothing was changed.

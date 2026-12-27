@@ -29,19 +29,19 @@ After an install, start a new session (or run `/reload-plugins`; the docs say "s
 
 ## The commands
 
-Start Claude in the project root, for example `~/work/my-game`.
+Start Claude in the project root, for example `~/work/my-game`. Your home folder itself cannot be a project.
 
 Claude Code may ask you to allow commands that run `scripts/memkit.sh`, and to allow reading old memory files and writing `.claude/settings.local.json`. These prompts are expected, and each shows the exact command or file.
 
 - `/memkit:setup` sorts the project's old memories into areas and points Claude at them. It asks you to approve the area map, and each change to `CLAUDE.md`. Old memories are copied, not moved. On a new project, setup is two short runs with a new session between them: the first puts the memory folder and pointers in place, because Claude Code lets memkit write memory files without asking each time only in a session that started with the pointer already there. Example: `/memkit:setup`
-- `/memkit:export` packs memory, `CLAUDE.md` and chats into one `.tar.gz` file, by default in the folder above the project. Chats started inside the project folder are packed. Chats started somewhere else (your home folder, say) that also worked in the project are packed only if you say so, because they can hold work on other projects. Example: `/memkit:export --since 2026-01-01`
+- `/memkit:export` packs memory, `CLAUDE.md` and chats into one `.tar.gz` file, by default in the folder above the project. Chats started inside the project folder, and chats an earlier import brought in, are packed. Chats started somewhere else (your home folder, say) that also worked in the project are packed only if you say so, because they can hold work on other projects. Export asks before it puts the pack inside the project or inside a git repository. Example: `/memkit:export --since 2026-01-01`
 - `/memkit:import` unpacks a pack from another device into this project. Run it from the project root on the new device. Example: `/memkit:import ~/Downloads/my-game-memkit-20261226-101500.tar.gz`
-- `/memkit:review` repairs the index files, then goes through memories one by one: keep, update or archive. Example: `/memkit:review promo`
+- `/memkit:review` lists the repairs the index files need and makes them on your yes, then goes through memories one by one: keep, update or archive. Example: `/memkit:review promo`
 
 Moving a project to a second device:
 
 1. On the first device: `/memkit:setup` (twice on a new project, as above), then `/memkit:export`.
-2. Copy the pack file to the second device yourself (USB stick, cable, your own cloud drive).
+2. Copy the pack file to the second device yourself (USB stick, cable, or a cloud drive only you can open).
 3. Put the project there (for example `git clone`). Start Claude once in its root, then exit.
 4. Install memkit there. Start Claude in the root and run `/memkit:import <pack>`.
 5. Run `/memkit:setup`. Reopen an old chat with `claude --resume` from the folder it belongs to.
@@ -63,15 +63,15 @@ The script needs bash (and git, only for the exclude step below). From a copy of
     bash scripts/memkit.sh export ~/work/my-game --out ~/Desktop
     bash scripts/memkit.sh import ~/Desktop/my-game-memkit-20261226-101500.tar.gz ~/work/my-game
 
-Nothing here is kept out of git for you. If the project root is a git repo, run this once before the import (safe to repeat):
+Nothing here is kept out of git for you. If the project root is a git repo, or a folder inside one, run this once before the import (safe to repeat):
 
     bash scripts/memkit.sh git-exclude ~/work/my-game .claude/memory/ .claude/memkit.local .claude/memkit-backups/ .claude/settings.local.json
 
 Backups can hold older chat copies, so do not skip it.
 
-Export leaves out chats that were started outside the project folder, and says how many on screen. Add `--include-outside` to pack those of them that worked in the project.
+Export leaves out chats that were started outside the project folder, and says how many on screen. Add `--include-outside` to pack those of them that worked in the project. Chats in the project's chat folders that were neither started in the project nor brought in by import are left out too; `--extra <hidden-folder>` packs a chat folder whole. Export refuses the home folder as the project.
 
-Import finds the chat folder by name, so Claude must have been started once in the project root on that device. If not, the script says "Start Claude once in <root>, exit, and run the import again." Do that and run it again. If the pack came from a different project, import stops; add `--other-project-ok` only if you mean it.
+Import finds the chat folder that holds a chat started in the project root (if there is none, it tries the folder name Claude Code would use), so Claude must have been started once in the project root on that device. If not, the script says "Start Claude once in <root>, exit, and run the import again." Do that and run it again. If several chat folders hold chats started there, import stops and names them; run it again with `--session-id <id>`, the file name (without `.jsonl`) of a chat started in the root. If the pack came from a different project, import stops; add `--other-project-ok` only if you mean it.
 
 Import prints `cleanup_period` (the days from your user `settings.json`, 30 if unset) and `cleanup_risk` (how many imported chats are already older than that). Claude Code deletes chats older than that when it starts, so those chats may vanish. If you want to keep them, raise `cleanupPeriodDays` in your user `settings.json` yourself. The script never changes it.
 
@@ -92,9 +92,10 @@ Moving chats between a work device and a personal one is your call, under your e
 
 - `.claude/memory/`: the project memory, in areas, each with an `INDEX.md`.
 - `.claude/memkit.local`: this device's record: the project id, what has been sorted in, review dates, the chat folders import wrote, and the chats it imported.
-- `.claude/memkit-backups/`: copies made before any change, and set-aside copies.
+- `.claude/memkit-backups/`: copies made before any change, and set-aside copies once they are merged.
+- Set-aside copies (`*.incoming.md` in the memory folder, `CLAUDE.md.incoming` or `CLAUDE.md.2.incoming` and so on in the project root) stay where they are until they are merged; only then do they move to the backups folder.
 
-The plugin commands keep these out of git for you, through `.git/info/exclude`, so nothing is committed or changed for other people. Setup also writes a pointer into `.claude/settings.local.json`, which is excluded the same way. The script-only commands do not do this; see Script only above.
+The plugin commands keep these out of git for you, through git's own exclude file (`.git/info/exclude`, in the repository that holds the project), so nothing is committed or changed for other people. Setup also writes a pointer into `.claude/settings.local.json`, which is excluded the same way. The script-only commands do not do this; see Script only above.
 
 ## Known limits
 
@@ -103,13 +104,17 @@ The plugin commands keep these out of git for you, through `.git/info/exclude`, 
 - No encryption. See the warning above.
 - Review dates are kept per device, so a memory reviewed on one device may be offered again on another.
 - Memories are matched by file name. Two different memories with one name in different areas count as the same memory when sorting in or merging.
-- Export goes by the folder each chat was started in. Claude Code turns `ws-b` and `ws/b` (and, on Mac and Windows, `WS-b` too) into one chat folder name, so their chats share one folder. Export leaves out the chats started in the look-alike folder and says how many; any of them that also worked in the project are packed only if you say so. In such a shared folder, chats with no folder in them at all are left out too, because nobody can tell whose they are.
-- To spot look-alikes, memkit rebuilds Claude Code's folder name from a path. For a very long path, or letters outside A to Z, the rebuilt name may differ, and a look-alike may then go unnoticed.
+- Export goes by the folder each chat was started in, read from the chat itself, never by the chat folder's name. Claude Code turns `ws-b` and `ws/b` (and, on Mac and Windows, `WS-b` too) into one chat folder name, so their chats can share one folder. Export leaves out every chat there that was not started in the project and not brought in by import, and says how many; any of them that also worked in the project are packed only if you say so. In such a shared folder, chats with no folder in them at all are left out too, because nobody can tell whose they are, and setup does not sort in that folder's old memories.
 - A session started through a symlink that points at a folder inside the project (not at the project folder itself) is judged as started outside it, so its chats are left out. They are counted, and packed with your yes, only if they also worked in the project by its real path.
 - Reopening chats under a different Claude account has not been tested.
 - Windows has not been tested yet beyond what the test suite covers on macOS bash 3.2. The Windows trial is not yet recorded.
 - Claude Code deletes chats older than `cleanupPeriodDays` (30 by default) when it starts. This can silently remove imported old chats. Import warns you; see Script only.
-- Nothing is ever deleted by memkit. Backups and set-aside memory copies collect in `.claude/memkit-backups/`; set-aside chat copies go in the `-conflicts` folder above. Clear them by hand when you wish.
+- Nothing is ever deleted by memkit. Backups, and set-aside copies once merged, collect in `.claude/memkit-backups/`; set-aside chat copies go in the `-conflicts` folder above. Clear them by hand when you wish.
+- Old hidden memories are sorted in once. Edits made later to an old hidden memory that was already sorted in do not come across.
+- Importing the same pack again after you merged its set-aside copies by hand sets those copies aside again.
+- The pack holds the export session's own chat only up to the moment of packing.
+- The home folder cannot be a project: every chat on the device would count as its chats.
+- A project inside a larger git repository is kept out of that repository's commits through the repository's exclude file, not a `.gitignore`.
 
 ## Tests
 

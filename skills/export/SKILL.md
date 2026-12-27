@@ -107,7 +107,7 @@ Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" export "<root>"`, followed by the
 Tell the user, briefly:
 
 - the folder packed (`<root>`) and where the pack is (`pack`);
-- the chats per group (`.` is the project root; other groups are child repos), `chats_total`, and `memory_files`; if `--since` was used, that only chats changed since that date are in it;
+- the chats per group (`.` is the project root; other groups are child repos), `chats_total`, and `memory_files`; if `--since` was used, that only chats changed since that date are in it; if `chats_total` is `0`, say plainly that the pack holds no chats, and name the folder that was searched for them (`<projects>`);
 - `outside_chats`: how many chats were started outside this project folder but worked in it, and whether they were included (`outside_included`), even when the count is `0`;
 - only if `foreign_chats` is above `0`: that many more chats in this project's chat folders were left out and are not in the pack. They were not started in this project folder (or a folder inside it), never worked in it, and were not brought in by `/memkit:import`: for example a chat copied into the folder by hand, or one started in a folder whose name turns into the same hidden folder name (such as `ws-b` next to `ws/b`). Chats that name no folder at all are left out too when they share a chat folder with such chats, because nobody can tell whose they are. To pack a whole chat folder anyway, the user can name it as in step 3; every chat in it then goes in. They are not part of `outside_chats`; the two counts never overlap;
 - anything left out (step 5);
