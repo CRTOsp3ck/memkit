@@ -58,6 +58,7 @@ mk_init_memory() {
   local root mem a tmpl="$MK_TEMPLATES_DIR/MEMORY-header.md"
   root=$(mk_abs_path "${1%/}")
   [ -d "$root" ] || { echo "memkit: not a folder: $root" >&2; return 2; }
+  _mk_refuse_home "$root" && return 2
   [ -f "$tmpl" ] || { echo "memkit: template not found: $tmpl" >&2; return 1; }
   mem="$root/.claude/memory"
   mkdir -p -- "$mem/working-rules" "$mem/unsorted" "$mem/archive" || return 1

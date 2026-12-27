@@ -297,3 +297,15 @@ stray-top-line	promo/recon.md	- [y](promo/recon.md) — p
 stray-top-line	promo/recon.md	- [z](promo/recon.md#part) — z" "$(mk_check_drift "$m")"; }
 test_drift_area_lines_not_stray() { _dr_setup; mk_add_area "$m" "big area" "spaces"; assert_contains "$(cat "$m/MEMORY.md")" "(promo/INDEX.md)"
                          assert_eq "" "$(mk_check_drift "$m")"; }
+
+# Task 13 (F1): the home folder, or a folder above it, is never a project: init-memory refuses and writes nothing.
+_snap() { ( cd "$1" && find . | LC_ALL=C sort ) | cksum; }
+test_init_memory_refuses_home() { fx_new; ln -s "$HOME" "$FX/homelink"; before=$(_snap "$FX")
+                         for d in "$HOME" "$HOME/" "$FX" "$FX/homelink"; do
+                           out=$(mk_init_memory "$d" 2>"$FX/../err.$$"); rc=$?
+                           assert_eq 2 "$rc"; assert_eq "" "$out"
+                           assert_eq "The home folder cannot be a memkit project. Use the project's own folder." "$(cat "$FX/../err.$$")"
+                         done
+                         ( cd "$HOME" && mk_init_memory . ) >/dev/null 2>&1; assert_eq 2 "$?"
+                         assert_exit 2 bash "$ROOT/scripts/memkit.sh" init-memory "$HOME"
+                         rm -f "$FX/../err.$$"; assert_eq "$before" "$(_snap "$FX")"; }

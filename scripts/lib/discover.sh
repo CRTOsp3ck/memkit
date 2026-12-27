@@ -2,20 +2,19 @@
 #
 # Claude Code keeps one hidden folder per folder a session was started in. Each chat file carries a "cwd"
 # stamp for every folder its session worked in; its first stamp is the folder it was started in.
+# "Inside the root" is always decided by _mk_inside_into (the strings, then the file system).
 #
 # Folders (for a root):
 #   all   some chat in it was started inside the root (its first stamp is inside), or import recorded it
 #         (record mode "imported"), or the user names it with --extra. The folder's name is not used.
 #   part  no such evidence, but some chat in it carries a stamp inside the root.
 #   (no row) anything else.
-# Files in an "all" folder (named N), unless the user named the folder with --extra:
-#   own      written here by import (record "imported-chat", whatever its stamps); first stamp inside the
-#            root; or outside it with a slug other than N (imported, or continued here); or no stamp, when
-#            the folder holds no look-alike.
-# "Inside the root" is always decided by _mk_inside_rel (the strings, then the file system).
-#   outside  a look-alike (first stamp outside the root, slug equal to N without letter case: started in
-#            another folder that shares this folder name) that carries a stamp inside the root.
-#   foreign  a look-alike with no stamp inside the root; or no stamp, when the folder holds a look-alike.
+# Files in an "all" folder, unless the user named the folder with --extra (then every file is packed):
+#   1. written here by import (record "imported-chat", whatever its stamps): own;
+#   2. first stamp inside the root: own;
+#   3. first stamp outside the root (whatever its folder name): never own. "outside" if it also carries a stamp
+#      inside the root (packed only with --include-outside), else "foreign" (never packed);
+#   4. no stamp: own, unless the folder holds a file that fell under rule 3; then "foreign".
 # Files in a "part" folder: "outside" if they carry a stamp inside the root; nothing else counts.
 
 MK_NL=$'\n'
@@ -37,20 +36,50 @@ _mk_has_chats() {
   return 1
 }
 
+# _mk_chats_exec <folder-path> <command> [args...]: runs the command on the folder's <id>.jsonl files, the
+# file names added in batches (find -exec ... {} +), so no folder is too big for one command line. The names
+# come out as "<folder-path>/<id>.jsonl", the same form as the glob "<folder-path>"/*.jsonl. Errors are not
+# hidden. Its exit status is not used: grep's "no match" is not an error.
+_mk_chats_exec() {
+  local d="$1"
+  shift
+  find "$d" -mindepth 1 -maxdepth 1 -name '*.jsonl' ! -name '.*' \( -type f -o -type l \) -exec "$@" {} +
+  return 0
+}
+
 # _mk_raw_stamps <folder-path>: distinct stamps of its chats, exactly as written.
 _mk_raw_stamps() {
   _mk_has_chats "$1" || return 0
-  LC_ALL=C grep -ohE -e "$MK_STAMP_ERE" -- "$1"/*.jsonl 2>/dev/null | LC_ALL=C sort -u
+  _mk_chats_exec "$1" env LC_ALL=C grep -ohE -e "$MK_STAMP_ERE" -- | LC_ALL=C sort -u
   return 0
 }
 
 # _mk_first_stamps <chat-file>...: "chat-file<TAB>first stamp" for each file that has a stamp, the first
 # in file order (the folder its session was started in), exactly as written.
 _mk_first_stamps() {
-  MK_STAMP_ERE="$MK_STAMP_ERE" LC_ALL=C awk '
-    FNR == 1 { done = 0 }
-    !done && match($0, ENVIRON["MK_STAMP_ERE"]) { print FILENAME "\t" substr($0, RSTART, RLENGTH); done = 1; nextfile }
-  ' "$@" 2>/dev/null
+  MK_STAMP_ERE="$MK_STAMP_ERE" LC_ALL=C awk "$MK_FIRST_AWK" "$@" 2>/dev/null
+  return 0
+}
+# Each file is read with getline in BEGIN: a file that cannot be read is named on stderr and skipped (it has no
+# stamp then), and never stops the files after it.
+MK_FIRST_AWK='
+    BEGIN {
+      ere = ENVIRON["MK_STAMP_ERE"]
+      for (i = 1; i < ARGC; i++) {
+        f = ARGV[i]
+        while ((r = (getline line < f)) > 0)
+          if (match(line, ere)) { print f "\t" substr(line, RSTART, RLENGTH); break }
+        if (r < 0) print "memkit: could not read " f > "/dev/stderr"
+        close(f)
+      }
+      exit
+    }
+  '
+
+# _mk_first_stamps_dir <folder-path>: _mk_first_stamps for every chat file of the folder, in batches.
+_mk_first_stamps_dir() {
+  _mk_has_chats "$1" || return 0
+  _mk_chats_exec "$1" env MK_STAMP_ERE="$MK_STAMP_ERE" LC_ALL=C awk "$MK_FIRST_AWK"
   return 0
 }
 
@@ -95,39 +124,31 @@ _mk_inside_rel() {
   printf '%s\n' "$MK_R"
 }
 
-# _mk_judge_into <root> <folder-name> <raw-stamp>: sets MK_J to "in" (inside the root; MK_REL is its
-# relative path), "look" (outside it, and its slug equals the folder name without letter case; only when a
-# name is given) or "other". A slug has as many characters as its path, so a subprocess runs only for a
-# path as long as the folder name.
+# _mk_judge_into <root> <raw-stamp>: sets MK_J to "in" (inside the root; MK_REL is its relative path) or
+# "out" (outside it).
 _mk_judge_into() {
-  local p
-  _mk_stamp_into "$3"
-  p="$MK_R"
-  if _mk_inside_into "$1" "$p"; then
+  _mk_stamp_into "$2"
+  if _mk_inside_into "$1" "$MK_R"; then
     MK_J=in
     MK_REL="$MK_R"
     return 0
   fi
-  MK_J=other
-  if [ -n "$2" ] && [ "${#p}" -eq "${#2}" ] &&
-    [ "$(mk_slug "$p" | tr 'A-Z' 'a-z')" = "$(printf '%s\n' "$2" | tr 'A-Z' 'a-z')" ]; then
-    MK_J=look
-  fi
+  MK_J=out
   return 0
 }
 
-# _mk_judge_folder <root> <folder-path> [folder-name]: judges each distinct stamp of the folder once and
-# sets MK_INS (stamps inside the root), MK_LOOKS (look-alike stamps; only with a name), one per line, each
-# line ending in a newline, and MK_INRELS ("relative-path<TAB>stamp" lines for the inside ones).
+# _mk_judge_folder <root> <folder-path>: judges each distinct stamp of the folder once and sets MK_INS
+# (stamps inside the root) and MK_OUTS (stamps outside it), one per line, each line ending in a newline, and
+# MK_INRELS ("relative-path<TAB>stamp" lines for the inside ones).
 _mk_judge_folder() {
   local raw
-  MK_INS="" MK_LOOKS="" MK_INRELS=""
+  MK_INS="" MK_OUTS="" MK_INRELS=""
   while IFS= read -r raw; do
     [ -n "$raw" ] || continue
-    _mk_judge_into "$1" "$3" "$raw"
+    _mk_judge_into "$1" "$raw"
     case "$MK_J" in
       in) MK_INS="$MK_INS$raw$MK_NL"; MK_INRELS="$MK_INRELS$MK_REL$MK_TAB$raw$MK_NL" ;;
-      look) MK_LOOKS="$MK_LOOKS$raw$MK_NL" ;;
+      out) MK_OUTS="$MK_OUTS$raw$MK_NL" ;;
     esac
   done <<EOF2
 $(_mk_raw_stamps "$2")
@@ -148,7 +169,7 @@ _mk_grep_inside() {
 $MK_INS
 EOF2
   [ "$n" -gt 0 ] || return 0
-  grep -l -F "${pats[@]}" -- "$1"/*.jsonl 2>/dev/null
+  _mk_chats_exec "$1" grep -l -F "${pats[@]}" --
   return 0
 }
 
@@ -163,12 +184,13 @@ _mk_started_in() {
 
 # _mk_folder_judge <root> <folder-path>: sets MK_FJ to "group<TAB>all|part" from the folder's stamps, or
 # to "" when no stamp is inside the root. The group is the path, relative to the root, of the stamp whose
-# slug is the folder's name, else the shortest one inside the root.
+# slug is the folder's name, else the shortest one inside the root. (The name picks only the group; it never
+# decides what is packed.)
 _mk_folder_judge() {
   local root="$1" d="$2" name rel raw p best="" bestlen=0 group="" f mode=part
   MK_FJ=""
   name="${d##*/}"
-  _mk_judge_folder "$root" "$d" ""
+  _mk_judge_folder "$root" "$d"
   [ -n "$MK_INS" ] || return 0
   while IFS="$MK_TAB" read -r rel raw; do
     [ -n "$raw" ] || continue
@@ -188,18 +210,18 @@ EOF2
   while IFS="$MK_TAB" read -r f raw; do
     case "$MK_NL$MK_INS" in *"$MK_NL$raw$MK_NL"*) mode=all; break ;; esac
   done <<EOF2
-$(_mk_first_stamps "$d"/*.jsonl)
+$(_mk_first_stamps_dir "$d")
 EOF2
   MK_FJ="$group$MK_TAB$mode"
 }
 
-# _mk_folder_files <root> <folder-path> <all|part>: "own|outside|foreign<TAB>chat-file" lines, as set out
+# _mk_folder_files <root> <folder-path> <all|part>: "own|outside|foreign<TAB>chat-file" lines, by the rules
 # at the top of this file. In a "part" folder only "outside" lines are printed.
 _mk_folder_files() {
-  local root="$1" d="$2" raw firsts f id imported inside has_look=0 n=0 seen=0 nostamp=""
+  local root="$1" d="$2" raw firsts f id imported inside started_out=0 n=0 seen=0
   _mk_has_chats "$d" || return 0
   if [ "$3" = part ]; then
-    _mk_judge_folder "$root" "$d" ""
+    _mk_judge_folder "$root" "$d"
     while IFS= read -r f; do
       [ -n "$f" ] && printf 'outside\t%s\n' "$f"
     done <<EOF2
@@ -207,31 +229,30 @@ $(_mk_grep_inside "$d")
 EOF2
     return 0
   fi
-  _mk_judge_folder "$root" "$d" "${d##*/}"
-  if [ -z "$MK_LOOKS" ]; then
-    # No stamp in the folder is a look-alike, so no chat in it can be one.
+  _mk_judge_folder "$root" "$d"
+  if [ -z "$MK_OUTS" ]; then
+    # No stamp in the folder is outside the root, so no chat in it was started outside (rules 2 and 4).
     for f in "$d"/*.jsonl; do
       [ -f "$f" ] && printf 'own\t%s\n' "$f"
     done
     return 0
   fi
-  # Chats that import wrote here are the project's own, whatever their stamps say.
+  # Rule 1: chats that import wrote here are the project's own, whatever their stamps say.
   imported="$MK_NL$(mk_record_list "$root" imported-chat)$MK_NL"
   inside="$MK_NL$(_mk_grep_inside "$d")$MK_NL"
-  firsts=$(_mk_first_stamps "$d"/*.jsonl)
+  firsts=$(_mk_first_stamps_dir "$d")
   while IFS="$MK_TAB" read -r f raw; do
     [ -n "$f" ] || continue
     seen=$((seen + 1))
     id="${f##*/}"
     case "$imported" in *"$MK_NL${id%.jsonl}$MK_NL"*) printf 'own\t%s\n' "$f"; continue ;; esac
-    case "$MK_NL$MK_LOOKS" in
-      *"$MK_NL$raw$MK_NL"*)
-        has_look=1
-        case "$inside" in
-          *"$MK_NL$f$MK_NL"*) printf 'outside\t%s\n' "$f" ;;
-          *) printf 'foreign\t%s\n' "$f" ;;
-        esac ;;
-      *) printf 'own\t%s\n' "$f" ;;
+    # Rule 2: started inside the root.
+    case "$MK_NL$MK_INS" in *"$MK_NL$raw$MK_NL"*) printf 'own\t%s\n' "$f"; continue ;; esac
+    # Rule 3: started outside the root, whatever its folder name.
+    started_out=1
+    case "$inside" in
+      *"$MK_NL$f$MK_NL"*) printf 'outside\t%s\n' "$f" ;;
+      *) printf 'foreign\t%s\n' "$f" ;;
     esac
   done <<EOF2
 $firsts
@@ -240,13 +261,13 @@ EOF2
     [ -f "$f" ] && n=$((n + 1))
   done
   [ "$n" -gt "$seen" ] || return 0
-  # Some chats have no stamp: nobody can tell whose they are if the folder holds a look-alike.
+  # Rule 4: chats with no stamp. Nobody can tell whose they are if the folder holds a chat started outside.
   for f in "$d"/*.jsonl; do
     [ -f "$f" ] || continue
     case "$MK_NL$firsts$MK_NL" in *"$MK_NL$f$MK_TAB"*) continue ;; esac
     id="${f##*/}"
     case "$imported" in *"$MK_NL${id%.jsonl}$MK_NL"*) printf 'own\t%s\n' "$f"; continue ;; esac
-    if [ "$has_look" -eq 1 ]; then
+    if [ "$started_out" -eq 1 ]; then
       printf 'foreign\t%s\n' "$f"
     else
       printf 'own\t%s\n' "$f"
@@ -348,15 +369,15 @@ EOF2
   return 0
 }
 
-# _mk_folder_shared <root> <folder-path>: succeeds when the "all" folder holds a look-alike chat, so its
-# memories may belong to another folder with a look-alike name.
+# _mk_folder_shared <root> <folder-path>: succeeds when the "all" folder holds a chat started outside the root
+# (rule 3), so its memories may belong to another start folder that shares this hidden folder.
 _mk_folder_shared() {
   _mk_folder_files "$1" "$2" all | grep -q -v "^own$MK_TAB"
 }
 
 # mk_hidden_memory_todo <root> <hidden-folder>: memory file names in that folder not yet recorded as sorted.
 # Prints nothing unless discovery lists the folder as "all" and it is not shared: a "part" folder's
-# memories, and those of a folder that holds a look-alike chat, are never offered.
+# memories, and those of a folder that holds a chat started outside the root, are never offered.
 mk_hidden_memory_todo() {
   [ $# -eq 2 ] || { echo "usage: memkit.sh hidden-memory-todo <root> <hidden-folder>" >&2; return 2; }
   local root group folder mode ok=0
@@ -373,7 +394,7 @@ EOF2
 
 # mk_hidden_memory <root>: one row per "all" folder with memory files:
 # "todo<TAB>hidden-folder<TAB>files-not-yet-sorted", "done<TAB>hidden-folder<TAB>all-files", or
-# "shared<TAB>hidden-folder<TAB>all-files" when the folder holds a look-alike chat (nothing is sorted in).
+# "shared<TAB>hidden-folder<TAB>all-files" when the folder holds a chat started outside the root (nothing is sorted in).
 mk_hidden_memory() {
   [ $# -eq 1 ] || { echo "usage: memkit.sh hidden-memory <root>" >&2; return 2; }
   local root="$1" proj group folder mode total n

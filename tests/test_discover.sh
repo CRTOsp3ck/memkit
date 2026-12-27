@@ -96,6 +96,10 @@ test_discover_root_folder_name_not_slug() { fx_new; r=$(fx_project ws); d="$(mk_
                          echo '{"type":"summary"}' > "$d/nost.jsonl"
                          assert_eq ".	odd-name-1a2b	all" "$(mk_discover_chats "$r")"
                          out=$(mk_export "$r" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p'); l=$(tar -tzf "$p")
+                         assert_contains "$out" "chats_total=1"; assert_contains "$out" "outside_chats=0"; assert_contains "$out" "foreign_chats=2"
+                         assert_contains "$l" "live.jsonl"; case "$l" in *imp.jsonl*|*nost.jsonl*) fail "chat not started here packed" ;; esac
+                         mk_record_add "$r" imported-chat imp
+                         out=$(mk_export "$r" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p'); l=$(tar -tzf "$p")
                          assert_contains "$out" "chats_total=3"; assert_contains "$out" "outside_chats=0"; assert_contains "$out" "foreign_chats=0"
                          assert_contains "$l" "live.jsonl"; assert_contains "$l" "imp.jsonl"; assert_contains "$l" "nost.jsonl"; }
 # Look-alike names are compared without letter case (case-insensitive file systems).
@@ -223,3 +227,46 @@ re\"po	$(mk_slug "$r/re\"po")	all" "$(mk_discover_chats "$r" | sort)"
                          assert_contains "$out" "chats_total=2"; assert_contains "$(tar -tzf "$p")" "s1.jsonl"; assert_contains "$(tar -tzf "$p")" "s2.jsonl"; }
 test_stamp_unescapes_json() { _mk_stamp_into '"cwd":"/a/b\\\"c\\\\d\"e"'; assert_eq '/a/b\"c\\d"e' "$MK_R"
                          _mk_stamp_into '"cwd":"C:\\Users\\x"'; assert_eq 'C:\Users\x' "$MK_R"; }
+
+# Task 13 (F14): in a chat folder that counts as the project's, a chat whose first stamp is outside the root is
+# never the project's own, whatever its folder name; only import's record (imported-chat) makes it own.
+# h1 is a chat copied by hand into the project's chat folder: started in $HOME/elsewhere, never in the root.
+_handcopy() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; d="$(mk_projects_dir)/$(mk_slug "$r")"
+              printf '{"cwd":"%s","sessionId":"h1"}\n{"cwd":"%s","sessionId":"h1"}\n' "$HOME/elsewhere" "$HOME/elsewhere/x" > "$d/h1.jsonl"; }
+test_handcopied_chat_left_out() { _handcopy
+                         assert_eq ".	$(mk_slug "$r")	all" "$(mk_discover_chats "$r")"
+                         out=$(mk_export "$r" 2>"$FX/err"); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         assert_contains "$out" "chats_total=1"; assert_contains "$out" "foreign_chats=1"; assert_contains "$out" "outside_chats=0"
+                         case "$(tar -tzf "$p")" in *h1*) fail "hand-copied chat packed" ;; esac
+                         assert_contains "$(cat "$FX/err")" "memkit: 1 chats in this project's chat folders were not started in this project and were not brought in by import, so they were left out. To pack a chat folder whole, name it with --extra."
+                         assert_eq "" "$(mk_outside_chats "$r")"
+                         out=$(mk_export "$r" --extra "$(mk_slug "$r")" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         assert_contains "$out" "chats_total=2"; assert_contains "$out" "foreign_chats=0"; assert_contains "$(tar -tzf "$p")" "h1.jsonl"; }
+test_handcopied_chat_with_inside_stamp_is_outside() { _handcopy; printf '{"cwd":"%s","sessionId":"h1"}\n' "$r" >> "$d/h1.jsonl"
+                         out=$(mk_export "$r" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         assert_contains "$out" "chats_total=1"; assert_contains "$out" "outside_chats=1"; assert_contains "$out" "foreign_chats=0"
+                         case "$(tar -tzf "$p")" in *h1*) fail "outside chat packed without --include-outside" ;; esac
+                         assert_eq "$(mk_slug "$r")	1" "$(mk_outside_chats "$r")"
+                         out=$(mk_export "$r" --include-outside 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
+                         assert_contains "$out" "chats_total=2"; assert_contains "$out" "outside_included=yes"; assert_contains "$(tar -tzf "$p")" "h1.jsonl"; }
+# No stamp: own, unless the folder holds a chat started elsewhere (then nobody can tell whose it is).
+test_nostamp_chat_own_unless_folder_has_started_elsewhere() { _handcopy; echo '{"type":"summary"}' > "$d/n1.jsonl"
+                         assert_eq "foreign	$d/h1.jsonl
+foreign	$d/n1.jsonl
+own	$d/s1.jsonl" "$(_mk_folder_files "$r" "$d" all | sort)"
+                         rm "$d/h1.jsonl"; printf '{"cwd":"%s","sessionId":"s1"}\n{"cwd":"/tmp/later","sessionId":"s1"}\n' "$r" > "$d/s1.jsonl"
+                         assert_eq "own	$d/n1.jsonl
+own	$d/s1.jsonl" "$(_mk_folder_files "$r" "$d" all | sort)"; }
+# hidden-memory: an "all" folder that holds a chat started elsewhere is "shared"; its memories are never offered.
+test_hidden_memory_shared_for_handcopied_chat() { _handcopy; h=$(mk_slug "$r"); _hm a.md
+                         assert_eq "shared	$h	1" "$(mk_hidden_memory "$r")"; assert_eq "" "$(mk_hidden_memory_todo "$r" "$h")"
+                         mk_record_add "$r" imported-chat h1; assert_eq "todo	$h	1" "$(mk_hidden_memory "$r")"; }
+# Task 13: a chat folder of any size is read whole (file names go to grep and awk in batches, never one long list).
+test_discover_folder_of_3000_chats() { fx_new; r=$(fx_project work/ws); d="$(mk_projects_dir)/-o-big"; mkdir -p "$d"; i=0
+                         # Long names (about 245 characters each), so the 3,000 names together pass the 1 MB argument limit of macOS.
+                         long=$(printf '%0235d' 0)
+                         while [ $i -lt 3000 ]; do i=$((i + 1)); printf '{"cwd":"/o/%s"}\n' "$i" > "$d/$long-$i.jsonl"; done
+                         printf '{"cwd":"%s","sessionId":"in1"}\n' "$r" > "$d/zz-in1.jsonl"
+                         assert_eq ".	-o-big	all" "$(mk_discover_chats "$r" 2>"$FX/err")"; assert_eq "" "$(cat "$FX/err")"
+                         assert_eq "own	$d/zz-in1.jsonl" "$(_mk_folder_files "$r" "$d" all | grep '^own')"
+                         assert_eq 3000 "$(_mk_folder_files "$r" "$d" all | grep -c '^foreign')"; }

@@ -12,9 +12,9 @@ test_id_rewrites_record() { fx_new; r=$(fx_project p); a=$(mk_project_id "$r")
                          assert_eq mk-9-9 "$(mk_project_id "$r")"
                          assert_eq mk-9-9 "$(mk_record_list "$r" id)"
                          assert_eq 1 "$(mk_record_list "$r" id | wc -l | tr -d ' ')"; }
-test_usage_exit_2()    { for c in project-id record-add record-list discover hidden-memory hidden-memory-todo mark-sorted mark-reviewed resolve-incoming; do
+test_usage_exit_2()    { for c in project-id discover hidden-memory hidden-memory-todo mark-sorted mark-reviewed resolve-incoming; do
                            assert_exit 2 bash "$ROOT/scripts/memkit.sh" $c; done
-                         assert_exit 2 bash "$ROOT/scripts/memkit.sh" record-add /x chats
+                         assert_exit 2 mk_record_add; assert_exit 2 mk_record_add /x chats; assert_exit 2 mk_record_list /x
                          assert_exit 2 bash "$ROOT/scripts/memkit.sh" hidden-memory-todo /x
                          assert_exit 2 bash "$ROOT/scripts/memkit.sh" mark-sorted /x
                          assert_exit 2 bash "$ROOT/scripts/memkit.sh" resolve-incoming /x; }
@@ -25,7 +25,7 @@ test_cli_mark_sorted_discover() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; h
                          assert_eq "a.md
 b.md" "$(bash "$ROOT/scripts/memkit.sh" hidden-memory-todo "$r" "$h")"
                          bash "$ROOT/scripts/memkit.sh" mark-sorted "$r" "$h" b.md
-                         assert_eq "$h	b.md" "$(bash "$ROOT/scripts/memkit.sh" record-list "$r" sorted)"
+                         assert_eq "$h	b.md" "$(mk_record_list "$r" sorted)"
                          bash "$ROOT/scripts/memkit.sh" mark-sorted "$r" "$h"
                          assert_eq "done	$h	2" "$(bash "$ROOT/scripts/memkit.sh" hidden-memory "$r")"; }
 
@@ -48,5 +48,5 @@ test_mark_reviewed_refuses() { fx_new; r=$(fx_project p)
                          assert_no_file "$r/.claude/memkit.local"; assert_no_file "$HOME/nope"; }
 test_mark_reviewed_cli() { fx_new; r=$(fx_project p)
                          bash "$ROOT/scripts/memkit.sh" mark-reviewed "$r" a.md today=2026-05-01 || fail "cli mark failed"
-                         assert_eq "a.md	2026-05-01" "$(bash "$ROOT/scripts/memkit.sh" record-list "$r" reviewed)"
+                         assert_eq "a.md	2026-05-01" "$(mk_record_list "$r" reviewed)"
                          assert_exit 2 bash "$ROOT/scripts/memkit.sh" mark-reviewed "$r"; }

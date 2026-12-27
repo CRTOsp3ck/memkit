@@ -128,3 +128,14 @@ test_import_records_disk_spelling() { src; fx_new; r=$(fx_project dst/ws repo); 
                            assert_contains "$(mk_record_list "$r" chats)" ".	${D##*/}	imported"
                            assert_eq 1 "$(mk_discover_chats "$r" | grep -c "^\.	")"
                          fi; }
+
+# Task 13 (F1): import refuses the home folder, or a folder above it, and writes nothing.
+test_import_refuses_home() { src; p=$PACK; fx_new; fx_chat "$HOME" live; ln -s "$HOME" "$FX/homelink"
+                         before=$( ( cd "$FX" && find . | LC_ALL=C sort ) | cksum )
+                         for d in "$HOME" "$FX" "$FX/homelink"; do
+                           out=$(mk_import "$p" "$d" --session-id live 2>"$MK_RUN_TMP/err.$$"); rc=$?
+                           assert_eq 2 "$rc"; assert_eq "" "$out"
+                           assert_eq "The home folder cannot be a memkit project. Use the project's own folder." "$(cat "$MK_RUN_TMP/err.$$")"
+                         done
+                         assert_exit 2 bash "$ROOT/scripts/memkit.sh" import "$p" "$HOME"
+                         assert_eq "$before" "$( ( cd "$FX" && find . | LC_ALL=C sort ) | cksum )"; }

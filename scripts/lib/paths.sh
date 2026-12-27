@@ -50,6 +50,23 @@ _mk_norm_into() {
   MK_R="$p"
 }
 
+# _mk_is_home_or_above <folder>: succeeds when the folder is the home folder or a folder above it, by the shared
+# inside test (_mk_inside_into: the normalised strings, then -ef walking up from the home folder, so another
+# spelling or a symlink is caught). Fails when the home folder cannot be found. The one test for "home or above".
+_mk_is_home_or_above() {
+  local home
+  home=$(CDPATH= cd -- "$HOME" 2>/dev/null && pwd) || return 1
+  [ -n "$home" ] || return 1
+  _mk_inside_into "$1" "$home"
+}
+
+# _mk_refuse_home <root>: prints the refusal and succeeds when <root> is the home folder or above it.
+_mk_refuse_home() {
+  _mk_is_home_or_above "$1" || return 1
+  echo "The home folder cannot be a memkit project. Use the project's own folder." >&2
+  return 0
+}
+
 # A form used only for comparing paths (see _mk_norm_into).
 mk_norm_path() {
   _mk_norm_into "$1"
@@ -93,10 +110,11 @@ mk_find_session_dir() {
   return 1
 }
 
-# Relative paths of git repos at depth 1-2 under <root>; "." first if root is one.
+# Relative paths of git repos at depth 1-2 under <root>; "." first if <root> is a git repo or is inside one
+# (the project then sits in that repo's work tree, and its memkit files must be kept out of it).
 mk_child_repos() {
   local root="${1%/}" a b
-  [ -e "$root/.git" ] && printf '.\n'
+  if [ -e "$root/.git" ] || _mk_in_work_tree "$root"; then printf '.\n'; fi
   for a in "$root"/*/; do
     [ -d "$a" ] || continue
     a="${a%/}"

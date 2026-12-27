@@ -205,11 +205,12 @@ EOF3
   printf 'outside_chats=%s\n' "$outside"
   if [ "$include" = 1 ]; then echo "outside_included=yes"; else echo "outside_included=no"; fi
   printf 'foreign_chats=%s\n' "$foreign"
+  if _mk_in_work_tree "$out"; then echo "pack_in_git=yes"; else echo "pack_in_git=no"; fi
   if [ "$outside" -gt 0 ] && [ "$include" != 1 ]; then
     echo "memkit: $outside chats that were started outside this project but worked in it were left out. Add --include-outside to pack them." >&2
   fi
   if [ "$foreign" -gt 0 ]; then
-    echo "memkit: $foreign chats in this project's chat folders were started in another folder with the same folder name and were left out." >&2
+    echo "memkit: $foreign chats in this project's chat folders were not started in this project and were not brought in by import, so they were left out. To pack a chat folder whole, name it with --extra." >&2
   fi
   echo "This pack holds your Claude account id, your organisation id, and everything pasted into these chats. Keep it on your own devices. Do not share it." >&2
 }
@@ -249,6 +250,10 @@ mk_export() {
   if [ ! -d "$root" ]; then
     rm -rf "$stage"
     echo "memkit: not a folder: $root" >&2
+    return 2
+  fi
+  if _mk_refuse_home "$root"; then
+    rm -rf "$stage"
     return 2
   fi
   # --out: "~" and "~/..." mean the home folder; "~name..." (another user's home) is refused, never made as a

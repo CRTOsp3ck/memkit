@@ -41,10 +41,11 @@ Tell the user at the start: Claude Code will ask them to allow memkit's script c
 ## 1. Project root and child repos
 
 1. The argument given to this command (it may be empty): "$ARGUMENTS".
-   - **No argument:** run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints four lines: `root=<path>`, `start=<path>` (this session's start folder), `source=pointer` or `source=start`, and `start_in_root=yes` or `start_in_root=no` (whether the start folder is the root or inside it). `<root>` is the `root` value.
-   - **An argument:** it names the root outright, and is used as named. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<argument>"` (for a relative path, `"<start>/<argument>"`). `<root>` is its `start` value, the folder in full form; its other lines do not count. If it exits 2, tell the user that this is not a folder, ask them for the project root, and wait at the STOP below with nothing else done.
-2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` to learn `<projects>`. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. It prints one path per line, relative to `<root>`. A line `.` means `<root>` is itself a git repo; every other line is a child repo.
-3. Tell the user: the root, whether it is a git repo, and the child repos. Only while `<root>` is the `root` value from step 1.1 with no argument, add by its lines:
+   - **No argument:** run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints five lines: `root=<path>`, `start=<path>` (this session's start folder), `source=pointer` or `source=start`, `start_in_root=yes` or `start_in_root=no` (whether the start folder is the root or inside it), and `root_is_home=yes` or `root_is_home=no` (whether the root is the home folder or a folder above it). `<root>` is the `root` value.
+   - **An argument:** it names the root outright, and is used as named. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<argument>"` (for a relative path, `"<start>/<argument>"`). `<root>` is its `start` value, the folder in full form; of its other lines only `root_is_home` counts. If it exits 2, tell the user that this is not a folder, ask them for the project root, and wait at the STOP below with nothing else done.
+   - **`root_is_home=yes`** (either case): tell the user, in one sentence, that the home folder cannot be a project, because every chat on this device would count as its chats. Ask them to name the project folder, and wait at the STOP below with nothing else done.
+2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` to learn `<projects>`. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. It prints one path per line, relative to `<root>`. A line `.` means `<root>` is a git repo, or a folder inside a larger git repo; every other line is a child repo.
+3. Tell the user: the root, whether it is a git repo (or inside one), and the child repos. Only while `<root>` is the `root` value from step 1.1 with no argument, add by its lines:
    - `<root>` is `<start>`: nothing more.
    - `<root>` is not `<start>`, and `start_in_root=yes`: say "This session was started in `<start>`, a folder inside the project at `<root>`; setup works on the whole project at `<root>`."
    - `<root>` is not `<start>`, and `start_in_root=no`: say "This session was started in `<start>`; its settings name the memory of the project at `<root>`." Ask which folder is the project: `<root>`, or `<start>`.
@@ -54,9 +55,9 @@ Tell the user at the start: Claude Code will ask them to allow memkit's script c
    - Do you start Claude in any other subfolder that should use this memory?
 
 > **STOP.** Change nothing until the user answers. Then:
-> - a clear yes to `<root>` (and its repos): go on with step 2;
+> - a clear yes to `<root>` (and its repos), only when `root_is_home=no`: go on with step 2;
 > - only when you asked which folder is the project, `<start>`: take `<start>` as `<root>` and start again at step 1.2;
-> - another folder named as the root: it is used as named. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<folder>"` (for a relative path, `"<start>/<folder>"`), take its `start` value as `<root>`, and start again at step 1.2. If it exits 2, tell the user it is not a folder and ask again, at this STOP;
+> - another folder named as the root: it is used as named. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<folder>"` (for a relative path, `"<start>/<folder>"`), take its `start` value as `<root>`, and start again at step 1.2. If it exits 2, tell the user it is not a folder and ask again, at this STOP. If it prints `root_is_home=yes`, tell the user the home folder cannot be a project and ask again, at this STOP;
 > - anything else, or no clear answer: end the run; nothing was changed.
 
 ## 2. Keep memkit files out of git
@@ -108,7 +109,7 @@ Your own context for this session names the folder your auto memory is kept in. 
 ## 6. The map (only if step 3.2 found no map)
 
 1. Scan the project with the Glob tool: the folders at the top two levels, and a rough count of files per file extension. Skip `.git`, `node_modules` and `.claude`.
-2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" hidden-memory "<root>"`. Each row is `todo`, `done` or `shared`, a tab, a hidden folder name, a tab, a count (for `todo`, the memories not yet sorted in). For a `shared` row, tell the user in one sentence: the old memories in that folder may belong to another folder with a look-alike name, so memkit leaves them alone, and they can copy any they want by hand. Never read or use a `shared` folder's memories. For each `todo` or `done` row, read that folder's old memories: its `MEMORY.md` index, and the `name` and `description` in each file's frontmatter.
+2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" hidden-memory "<root>"`. Each row is `todo`, `done` or `shared`, a tab, a hidden folder name, a tab, a count (for `todo`, the memories not yet sorted in). For a `shared` row, tell the user in one sentence: that hidden folder also holds chats that were not started in this project, so its old memories may belong to another folder; memkit leaves them alone, and they can copy any they want by hand. Never read or use a `shared` folder's memories. For each `todo` or `done` row, read that folder's old memories: its `MEMORY.md` index, and the `name` and `description` in each file's frontmatter.
 3. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" show templates/map.md`. It prints the map template. Draft the project's `map.md` from it: keep every section, keep the `working-rules` row, and add one row per proposed area. Base areas on the scan and on the old memories, so every old memory has an area. Area names are lower case with hyphens, never `unsorted` or `archive`.
 4. Show the user the whole draft.
 

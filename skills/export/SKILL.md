@@ -32,8 +32,9 @@ This makes one pack file (`.tar.gz`) holding the project's memory folder, the ro
 
 ## 1. Project root and options
 
-Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints four lines: `root=<path>`, `start=<path>` (this session's start folder), `source=pointer` or `source=start`, and `start_in_root=yes` or `start_in_root=no` (whether the start folder is the root or inside it). `<root>` is the `root` value. Then, by its lines:
+Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints five lines: `root=<path>`, `start=<path>` (this session's start folder), `source=pointer` or `source=start`, `start_in_root=yes` or `start_in_root=no` (whether the start folder is the root or inside it), and `root_is_home=yes` or `root_is_home=no` (whether the root is the home folder or a folder above it). `<root>` is the `root` value. Then, by its lines:
 
+- `root_is_home=yes`: tell the user, in one sentence, that the home folder cannot be a project, because every chat on this device would count as its chats. Ask them to start Claude Code in the project folder and run `/memkit:export` there. End the run; nothing was written.
 - `<root>` is `<start>`: go on below.
 - `<root>` is not `<start>`, and `start_in_root=yes`: tell the user: "This session was started in `<start>`, a folder inside the project at `<root>`; the pack will hold the whole project at `<root>`: its memory, `CLAUDE.md` and chats." Ask for a clear yes to pack `<root>`.
 - `<root>` is not `<start>`, and `start_in_root=no`: tell the user: "This session was started in `<start>`; its settings name the memory of the project at `<root>`." Then ask which folder is the project to pack: `<root>`, or `<start>`, the folder this session was started in. Say that the pack will hold that folder's memory, `CLAUDE.md` and chats.
@@ -56,13 +57,18 @@ The folder the pack goes in:
 - a relative `--out`: take it from `<start>` and pass the absolute path;
 - an absolute `--out`: as given.
 
-If that folder is `<root>` or inside it (for a `~` path, that happens only if `<root>` is the home folder or a folder above it), tell the user: the pack is private (account ids and everything pasted into the chats), and a pack inside the project folder can be committed to git or synced by accident. Ask for another folder, or a clear yes to use this one.
+Check that folder:
 
-> **STOP** (only if you asked the user for a folder above). Wait for a folder (check it the same way), or, for a folder inside `<root>`, a clear yes to use it.
+- Is it `<root>` or inside it?
+- Is it inside a git repository? Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<folder>"` (for a `~` path, write `$HOME` in place of the `~`, inside the double quotes). If one line it prints is `.`, the folder is a git repo or inside one. Ignore its other lines. A folder that does not exist yet prints nothing here; step 5 checks again.
+
+If either is so, tell the user: the pack is private (account ids and everything pasted into the chats), and a pack inside the project folder or inside a git repository can be committed to git or synced by accident. Say which of the two it is. Ask for another folder, or a clear yes to use this one.
+
+> **STOP** (only if you asked the user for a folder above). Wait for a folder (check it the same way), or a clear yes to use this one.
 
 ## 2. Keep memkit files out of git
 
-Export writes `<root>/.claude/memkit.local`. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. If it prints a line `.` (`<root>` is itself a git repo), run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" git-exclude "<root>" .claude/settings.local.json .claude/memory/ .claude/memkit.local .claude/memkit-backups/`. It is safe to run again.
+Export writes `<root>/.claude/memkit.local`. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. If it prints a line `.` (`<root>` is a git repo, or a folder inside a larger git repo), run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" git-exclude "<root>" .claude/settings.local.json .claude/memory/ .claude/memkit.local .claude/memkit-backups/`. It is safe to run again.
 
 ## 3. Chats from a moved folder (only if the user asked)
 
@@ -82,7 +88,7 @@ Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" outside-chats "<root>"`. Each row
 
 If it prints rows, tell the user:
 
-- how many chats in all were started outside this project folder but worked in it, and from which start folders. A hidden folder's name is the start folder's path with every character that is not a letter or a digit turned into `-`, so you cannot always undo it. Turn a name back into a path only as far as you are sure (for example, `-Users-me` is the home folder when the home folder is `/Users/me`); otherwise show the name as it is. If the name is that of `<root>` or a folder inside it, do not call it the start folder: those chats were started in another folder whose name turns into the same hidden folder name (for example `ws-b` next to `ws/b`); say that instead;
+- how many chats in all were started outside this project folder but worked in it, and from which start folders. A hidden folder's name is the start folder's path with every character that is not a letter or a digit turned into `-`, so you cannot always undo it. Turn a name back into a path only as far as you are sure (for example, `-Users-me` is the home folder when the home folder is `/Users/me`); otherwise show the name as it is. If the name is that of `<root>` or a folder inside it, do not call it the start folder: those chats were started in another folder and are kept in this project's hidden folder, because that folder's name turns into the same hidden folder name (for example `ws-b` next to `ws/b`) or because they were copied there by hand; say that instead;
 - that such a chat can also hold work on other projects, because it was started somewhere else;
 - that they are left out of the pack unless the user says to include them. Only these chats would go in, not the other chats in those folders.
 
@@ -92,7 +98,7 @@ If it prints rows, tell the user:
 
 Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" export "<root>"`, followed by the options from step 1, any `--extra` options from step 3, and `--include-outside` if the user said yes in step 4.
 
-- **Exit 0:** stdout has `pack=<path>`, one `group=<group>`, a tab, a count line per group, `chats_total=<n>`, `memory_files=<n>`, `outside_chats=<n>`, `outside_included=yes` or `no`, and `foreign_chats=<n>`. Any `memkit: chat folder not found` or `memkit: skipped a symbolic link` line on stderr is a thing left out: report it. A `memkit: <n> chats that were started outside this project ...` line on stderr is expected when the user did not say yes in step 4. A `memkit: <n> chats in this project's chat folders were started in another folder ...` line goes with `foreign_chats`. If `pack` turns out to be inside `<root>` and the user did not agree to that in step 1, tell them plainly and ask them to move it out; do not move or delete it yourself.
+- **Exit 0:** stdout has `pack=<path>`, one `group=<group>`, a tab, a count line per group, `chats_total=<n>`, `memory_files=<n>`, `outside_chats=<n>`, `outside_included=yes` or `no`, `foreign_chats=<n>`, and `pack_in_git=yes` or `no` (whether the folder the pack is in is inside a git repository). Any `memkit: chat folder not found`, `memkit: skipped a symbolic link` or `memkit: could not read` line on stderr is a thing left out: report it. A `memkit: <n> chats that were started outside this project ...` line on stderr is expected when the user did not say yes in step 4. A `memkit: <n> chats in this project's chat folders were not started in this project ...` line goes with `foreign_chats`. If `pack` turns out to be inside `<root>`, or `pack_in_git=yes`, and the user did not agree to that in step 1, tell them plainly and ask them to move it out; do not move or delete it yourself.
 - **Exit 2:** an option is wrong (the message says which). Tell the user and stop.
 - **Any other exit:** show the message. No pack was written. Stop.
 
@@ -103,7 +109,7 @@ Tell the user, briefly:
 - the folder packed (`<root>`) and where the pack is (`pack`);
 - the chats per group (`.` is the project root; other groups are child repos), `chats_total`, and `memory_files`; if `--since` was used, that only chats changed since that date are in it;
 - `outside_chats`: how many chats were started outside this project folder but worked in it, and whether they were included (`outside_included`), even when the count is `0`;
-- only if `foreign_chats` is above `0`: that many more chats in this project's chat folders were left out and are not in the pack. They were started in a different folder whose name looks the same once Claude Code turns it into a hidden folder name (such as `ws-b` next to `ws/b`, or the same name in other letter case), or they carry no folder at all in a chat folder shared with such a look-alike, so nobody can tell whose they are. They are not part of `outside_chats`; the two counts never overlap;
+- only if `foreign_chats` is above `0`: that many more chats in this project's chat folders were left out and are not in the pack. They were not started in this project folder (or a folder inside it), never worked in it, and were not brought in by `/memkit:import`: for example a chat copied into the folder by hand, or one started in a folder whose name turns into the same hidden folder name (such as `ws-b` next to `ws/b`). Chats that name no folder at all are left out too when they share a chat folder with such chats, because nobody can tell whose they are. To pack a whole chat folder anyway, the user can name it as in step 3; every chat in it then goes in. They are not part of `outside_chats`; the two counts never overlap;
 - anything left out (step 5);
 - to carry it to the other device themselves and run `/memkit:import <pack>` in a Claude session started in the project root there;
 - this warning, word for word: "This pack holds your Claude account id, your organisation id, and everything pasted into these chats. Keep it on your own devices. Do not share it."

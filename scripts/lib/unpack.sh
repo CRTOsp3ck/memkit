@@ -238,6 +238,7 @@ mk_import() {
   [ -n "$root" ] || root="/"
   root=$(mk_abs_path "$root")
   [ -d "$root" ] || { echo "memkit: not a folder: $root" >&2; return 2; }
+  _mk_refuse_home "$root" && return 2
   [ -f "$pack" ] || { echo "memkit: pack not found: $pack" >&2; return 2; }
   case "$pack" in /*|[A-Za-z]:*) ;; *) pack="$(cd -- "$(dirname -- "$pack")" && pwd)/${pack##*/}" ;; esac
   un=$(mktemp -d "${TMPDIR:-/tmp}/memkit-unpack.XXXXXX") || return 1

@@ -99,7 +99,8 @@ test_export_extra_names_part_folder() { _outside
 
 # Task 11 fix: two start folders that share one hidden folder name (ws/b inside the root, ws-b outside it).
 # 1 started in ws/b; 2 started in ws-b, never in the root; 3 started in ws-b, later worked in ws/b;
-# 4 only another device's path; 5 no stamp (left out: the folder holds look-alikes, so nobody can tell whose it is).
+# 4 started in another path (another device's), never worked in the root, not recorded by import (left out: foreign);
+# 5 no stamp (left out: the folder holds chats started elsewhere, so nobody can tell whose it is).
 _collide() { fx_new; r=$(fx_project ws b); n=$(mk_slug "$r/b"); d="$(mk_projects_dir)/$n"
              fx_chat "$r/b" c1; fx_chat "$HOME/ws-b" c2; fx_side "$HOME/ws-b" c2
              fx_chat "$HOME/ws-b" c3; printf '{"cwd":"%s","sessionId":"c3"}\n' "$r/b" >> "$d/c3.jsonl"; fx_side "$HOME/ws-b" c3
@@ -108,29 +109,29 @@ _collide() { fx_new; r=$(fx_project ws b); n=$(mk_slug "$r/b"); d="$(mk_projects
 _chats() { tar -tzf "$1" | sed -n 's#^memkit-pack/chats/[0-9]*/\(c[0-9]\)\.jsonl$#\1#p' | sort | tr '\n' ' '; }
 test_export_collision_left_out() { _collide; [ "$(mk_slug "$HOME/ws-b")" = "$n" ] || fail "fixture: names differ"
                          out=$(mk_export "$r" 2>"$FX/err"); p=$(echo "$out" | sed -n 's/^pack=//p')
-                         assert_eq "c1 c4 " "$(_chats "$p")"
-                         assert_contains "$out" "outside_chats=1"; assert_contains "$out" "foreign_chats=2"; assert_contains "$out" "outside_included=no"
+                         assert_eq "c1 " "$(_chats "$p")"
+                         assert_contains "$out" "outside_chats=1"; assert_contains "$out" "foreign_chats=3"; assert_contains "$out" "outside_included=no"
                          case "$(tar -tzf "$p")" in *c2/*|*c3/*) fail "side folder of a left-out chat packed" ;; esac
-                         assert_contains "$(cat "$FX/err")" "memkit: 2 chats in this project's chat folders were started in another folder with the same folder name and were left out."
+                         assert_contains "$(cat "$FX/err")" "memkit: 3 chats in this project's chat folders were not started in this project and were not brought in by import, so they were left out. To pack a chat folder whole, name it with --extra."
                          assert_contains "$(cat "$FX/err")" "memkit: 1 chats that were started outside this project"; }
 test_export_collision_include_outside() { _collide
                          out=$(mk_export "$r" --include-outside 2>"$FX/err"); p=$(echo "$out" | sed -n 's/^pack=//p')
-                         assert_eq "c1 c3 c4 " "$(_chats "$p")"; assert_contains "$(tar -tzf "$p")" "c3/subagents/a.jsonl"
+                         assert_eq "c1 c3 " "$(_chats "$p")"; assert_contains "$(tar -tzf "$p")" "c3/subagents/a.jsonl"
                          case "$(tar -tzf "$p")" in *c2*) fail "chat 2 packed" ;; esac
-                         assert_contains "$out" "outside_chats=1"; assert_contains "$out" "foreign_chats=2"; assert_contains "$out" "outside_included=yes"; }
+                         assert_contains "$out" "outside_chats=1"; assert_contains "$out" "foreign_chats=3"; assert_contains "$out" "outside_included=yes"; }
 test_export_collision_extra_packs_whole() { _collide
                          out=$(mk_export "$r" --extra "$n" 2>"$FX/err"); p=$(echo "$out" | sed -n 's/^pack=//p')
                          assert_eq "c1 c2 c3 c4 c5 " "$(_chats "$p")"
                          assert_contains "$out" "foreign_chats=0"; assert_contains "$out" "outside_chats=0"; assert_contains "$out" "group=b	5"
-                         case "$(cat "$FX/err")" in *"same folder name"*) fail "foreign line printed" ;; esac; }
+                         case "$(cat "$FX/err")" in *"not brought in by import"*) fail "foreign line printed" ;; esac; }
 test_export_no_collision_key() { fx_new; r=$(fx_project ws); fx_chat "$r" s1
                          out=$(mk_export "$r" 2>"$FX/err"); assert_contains "$out" "foreign_chats=0"
-                         case "$(cat "$FX/err")" in *"same folder name"*) fail "foreign line printed" ;; esac; }
+                         case "$(cat "$FX/err")" in *"not brought in by import"*) fail "foreign line printed" ;; esac; }
 test_outside_chats_counts_collision() { _collide
                          assert_eq "$n	1" "$(mk_outside_chats "$r")"; }
 test_export_collision_sibling_exists() { _collide; mkdir -p "$HOME/ws-b"
                          out=$(mk_export "$r" 2>/dev/null); p=$(echo "$out" | sed -n 's/^pack=//p')
-                         assert_eq "c1 c4 " "$(_chats "$p")"; assert_contains "$out" "outside_chats=1"; assert_contains "$out" "foreign_chats=2"; }
+                         assert_eq "c1 " "$(_chats "$p")"; assert_contains "$out" "outside_chats=1"; assert_contains "$out" "foreign_chats=3"; }
 
 # Task 12: --out "~name/..." is refused; two exports in one second never write over each other.
 test_export_out_tilde_user_refused() { fx_new; r=$(fx_project ws); fx_chat "$r" s1
@@ -152,3 +153,23 @@ test_export_same_second_keeps_both_packs() { fx_new; r=$(fx_project ws); fx_chat
                          assert_contains "$(tar -tzf "$p1")" "s1.jsonl"
                          assert_contains "$(tar -xzOf "$p2" memkit-pack/manifest.txt)" "source_root=$HOME/other/ws"
                          assert_contains "$(tar -tzf "$p2")" "s2.jsonl"; }
+
+# Task 13 (F1): export refuses the home folder, or a folder above it, and writes nothing.
+test_export_refuses_home() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; fx_chat "$HOME" h1; mkdir -p "$FX/o"; ln -s "$HOME" "$FX/homelink"
+                         before=$( ( cd "$FX" && find . | LC_ALL=C sort ) | cksum )
+                         for d in "$HOME" "$FX" "$FX/homelink"; do
+                           out=$(mk_export "$d" --out "$FX/o" 2>"$MK_RUN_TMP/err.$$"); rc=$?
+                           assert_eq 2 "$rc"; assert_eq "" "$out"
+                           assert_eq "The home folder cannot be a memkit project. Use the project's own folder." "$(cat "$MK_RUN_TMP/err.$$")"
+                         done
+                         out=$(cd "$HOME" && mk_export . --out "$FX/o" 2>/dev/null); assert_eq "" "$out"
+                         assert_exit 2 bash "$ROOT/scripts/memkit.sh" export "$HOME" --out "$FX/o"
+                         assert_eq "$before" "$( ( cd "$FX" && find . | LC_ALL=C sort ) | cksum )"; }
+
+# Task 13 (F2): export prints pack_in_git=yes when the folder the pack is written to is inside a git work tree.
+test_export_pack_in_git() { fx_new; mono="$FX/mono"; mkdir -p "$mono/packages/game"; git init -q "$mono"; r="$mono/packages/game"; fx_chat "$r" s1
+                         out=$(mk_export "$r" 2>/dev/null); assert_contains "$out" "pack_in_git=yes"
+                         assert_eq "$mono/packages" "$(dirname "$(echo "$out" | sed -n 's/^pack=//p')")"
+                         mkdir -p "$FX/plain"; out=$(mk_export "$r" --out "$FX/plain" 2>/dev/null); assert_contains "$out" "pack_in_git=no"
+                         out=$(mk_export "$r" --out "$FX/plain/new/deep" 2>/dev/null); assert_contains "$out" "pack_in_git=no"
+                         out=$(mk_export "$r" --out "$mono/new/deep" 2>/dev/null); assert_contains "$out" "pack_in_git=yes"; }

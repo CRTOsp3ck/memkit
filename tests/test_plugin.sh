@@ -67,7 +67,7 @@ test_cleanup_period_shares_the_reader() { fx_new; _settings '{ "cleanupPeriodDay
 _pointer() { mkdir -p "$1/.claude"; printf '{\n  "permissions": { "allow": [] },\n  "autoMemoryDirectory": "%s"\n}\n' "$2" > "$1/.claude/settings.local.json"; }
 _c() { ( cd -- "$1" && pwd ); }
 _fr() { printf 'root=%s\nsource=%s' "$1" "$2"; }
-FR() { MKS find-root "$@" | grep -v -e "^start=" -e "^start_in_root="; }
+FR() { MKS find-root "$@" | grep -v -e "^start=" -e "^start_in_root=" -e "^root_is_home=" -e "^memory_setting="; }
 test_find_root_no_settings_file() { fx_new; r=$(fx_project ws repo)
                          assert_eq "$(_fr "$(_c "$r/repo")" start)" "$(FR "$r/repo")"
                          assert_no_file "$r/repo/.claude"; }
@@ -124,17 +124,20 @@ test_find_root_prints_start() { fx_new; r=$(fx_project ws repo); mkdir -p "$r/.c
                          assert_eq "root=$(_c "$r")
 start=$(_c "$r/repo")
 source=pointer
-start_in_root=yes" "$(MKS find-root "$r/repo/./")"
+start_in_root=yes
+root_is_home=no" "$(MKS find-root "$r/repo/./" | grep -v "^memory_setting=")"
                          mkdir -p "$r/x y"
                          assert_eq "root=$(_c "$r/x y")
 start=$(_c "$r/x y")
 source=start
-start_in_root=yes" "$(cd "$r" && MKS find-root "x y/")"
+start_in_root=yes
+root_is_home=no" "$(cd "$r" && MKS find-root "x y/" | grep -v "^memory_setting=")"
                          ln -s "$r" "$HOME/link"; _pointer "$r" "$r/.claude/memory"
                          assert_eq "root=$(_c "$HOME/link")
 start=$(_c "$HOME/link")
 source=pointer
-start_in_root=yes" "$(MKS find-root "$HOME/link")"; }
+start_in_root=yes
+root_is_home=no" "$(MKS find-root "$HOME/link" | grep -v "^memory_setting=")"; }
 _sir() { MKS find-root "$1" | sed -n 's/^start_in_root=//p'; }
 test_find_root_start_in_root() { fx_new; r=$(fx_project ws repo); mkdir -p "$r/.claude/memory" "$r/plain/sub"
                          _pointer "$r" "$r/.claude/memory"; assert_eq yes "$(_sir "$r")"
@@ -149,11 +152,12 @@ test_find_root_start_in_root() { fx_new; r=$(fx_project ws repo); mkdir -p "$r/.
 # Fix round 3: a start reached through a symlink to a folder inside the root is inside it (judged by physical paths).
 test_find_root_symlink_start_inside_root() { fx_new; r=$(fx_project ws); mkdir -p "$r/.claude/memory" "$r/a/b/repo" "$r/plain"
                          _pointer "$r/a/b/repo" "$r/.claude/memory"; ln -s "$r/a/b/repo" "$HOME/replink"
-                         out=$(MKS find-root "$HOME/replink")
+                         out=$(MKS find-root "$HOME/replink" | grep -v "^memory_setting=")
                          assert_eq "root=$(_c "$r")
 start=$(_c "$HOME/replink")
 source=pointer
-start_in_root=yes" "$out"
+start_in_root=yes
+root_is_home=no" "$out"
                          _pointer "$r/plain" "$r/.claude/memory"; ln -s "$r/plain" "$HOME/plainlink"
                          assert_eq yes "$(_sir "$HOME/plainlink")"; assert_eq "start=$(_c "$HOME/plainlink")" "$(MKS find-root "$HOME/plainlink" | sed -n 2p)"; }
 test_find_root_start_in_root_pins() { fx_new; r=$(fx_project ws); mkdir -p "$r/.claude/memory" "$r/backup/copy"
@@ -161,3 +165,36 @@ test_find_root_start_in_root_pins() { fx_new; r=$(fx_project ws); mkdir -p "$r/.
                          p=$(fx_project p); mkdir -p "$p/sub/.claude/memory"; _pointer "$p" "$p/sub/.claude/memory"
                          assert_eq "root=$(_c "$p/sub")" "$(MKS find-root "$p" | sed -n 1p)"; assert_eq no "$(_sir "$p")"
                          w=$(fx_project ws2); _pointer "$w" "$r/.claude/memory"; assert_eq no "$(_sir "$w")"; }
+
+# Task 13 (F1): find-root prints root_is_home=yes|no, judged by the shared home test (normalised, and -ef).
+_rih() { MKS find-root "$1" | sed -n 's/^root_is_home=//p'; }
+test_find_root_root_is_home() { fx_new; r=$(fx_project ws repo)
+                         assert_eq yes "$(_rih "$HOME")"; assert_eq yes "$(_rih "$HOME/")"; assert_eq yes "$(_rih "$FX")"; assert_eq yes "$(_rih /)"
+                         assert_eq no "$(_rih "$r")"; assert_eq no "$(_rih "$r/repo")"
+                         ln -s "$HOME" "$FX/homelink"; assert_eq yes "$(_rih "$FX/homelink")"
+                         ln -s "$FX" "$r/up"; assert_eq yes "$(_rih "$r/up")"
+                         assert_eq 1 "$(MKS find-root "$r" | grep -c '^root_is_home=')"; }
+# A session started in the home folder (or above) is never a project's session: a pointer there is not read.
+test_find_root_home_start_ignores_pointer() { fx_new; r=$(fx_project ws); mkdir -p "$r/.claude/memory"; _pointer "$HOME" "$r/.claude/memory"
+                         assert_eq "root=$(_c "$HOME")
+start=$(_c "$HOME")
+source=start
+start_in_root=yes
+root_is_home=yes" "$(MKS find-root "$HOME" | grep -v '^memory_setting=')"
+                         _pointer "$r" "$r/.claude/memory"; assert_eq "root=$(_c "$r")" "$(MKS find-root "$r" | sed -n 1p)"; }
+
+# Task 13: the dispatcher runs only its public commands (those the skills, the README and the CLI tests use).
+MK_PUBLIC="add-area backup check-drift child-repos discover export find-root git-exclude hidden-memory hidden-memory-todo import init-memory mark-reviewed mark-sorted memory-find move-memory outside-chats project-id projects-dir resolve-incoming review-list show user-setting"
+test_dispatcher_runs_public_commands() { fx_new
+                         for c in $MK_PUBLIC; do
+                           ( cd "$FX" && MKS "$c" ) >/dev/null 2>"$FX/err"
+                           case "$(cat "$FX/err")" in *"unknown command"*) fail "public command refused: $c" ;; esac
+                         done
+                         assert_eq "$(mk_projects_dir)" "$(MKS projects-dir)"; }
+test_dispatcher_refuses_internal_commands() { fx_new; r=$(fx_project ws); fx_chat "$HOME/other" o1
+                         for c in record-add record-list record-file memory-merge memory-move json-value slug norm-path rel-path abs-path \
+                                  find-session-dir discover-chats export-run import-run inside-rel folder-files hm-todo "" "-" "--help"; do
+                           out=$( ( cd "$FX" && MKS "$c" "$r" chats . "$(mk_slug "$HOME/other")" imported ) 2>"$FX/err" ); rc=$?
+                           assert_eq 2 "$rc"; assert_eq "" "$out"; assert_contains "$(cat "$FX/err")" "usage: memkit.sh <command>"
+                         done
+                         assert_no_file "$r/.claude"; assert_exit 2 MKS; }
