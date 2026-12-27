@@ -14,9 +14,11 @@ Tell the user at the start: Claude Code will ask them to allow memkit's script c
 
 ## Names used below
 
-- `<start>`: `${CLAUDE_PROJECT_DIR}`, the folder this session started in.
+- `<start>`: the `start` value that `find-root` prints in step 1.1, run on `${CLAUDE_PROJECT_DIR}`: the folder this session started in, in full form.
 - `<root>`: the project root (step 1), as an absolute path with no trailing slash.
+- **the step 1 lines**: the six lines of the `find-root` run that gave `<root>` (step 1 says which run that is).
 - `<memory>`: `<root>/.claude/memory`.
+- `<setting>`: the `memory_setting` value of the step 1 lines: the full path of `<memory>` in the form Claude Code on this system reads (on Windows, `C:/Users/...`; on macOS and Linux, the same as `<memory>`). It is the value written as `autoMemoryDirectory`.
 - `<projects>`: what `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` prints. Claude Code's hidden folders are inside it. Old memories for a hidden folder `<hidden>` are the `.md` files in `<projects>/<hidden>/memory/` (a flat folder; list it with the Glob tool; its `MEMORY.md` is an index, not a memory).
 - `<config>`: the folder that holds `<projects>`. User settings are in `<config>/settings.json`.
 
@@ -40,24 +42,24 @@ Tell the user at the start: Claude Code will ask them to allow memkit's script c
 
 ## 1. Project root and child repos
 
-1. The argument given to this command (it may be empty): "$ARGUMENTS".
-   - **No argument:** run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints five lines: `root=<path>`, `start=<path>` (this session's start folder), `source=pointer` or `source=start`, `start_in_root=yes` or `start_in_root=no` (whether the start folder is the root or inside it), and `root_is_home=yes` or `root_is_home=no` (whether the root is the home folder or a folder above it). `<root>` is the `root` value.
-   - **An argument:** it names the root outright, and is used as named. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<argument>"` (for a relative path, `"<start>/<argument>"`). `<root>` is its `start` value, the folder in full form; of its other lines only `root_is_home` counts. If it exits 2, tell the user that this is not a folder, ask them for the project root, and wait at the STOP below with nothing else done.
-   - **`root_is_home=yes`** (either case): tell the user, in one sentence, that the home folder cannot be a project, because every chat on this device would count as its chats. Ask them to name the project folder, and wait at the STOP below with nothing else done.
+1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints six lines: `root=<path>`, `start=<path>` (this session's start folder), `source=pointer` or `source=start`, `start_in_root=yes` or `start_in_root=no` (whether the start folder is the root or inside it), `root_is_home=yes` or `root_is_home=no` (whether the root is the home folder or a folder above it), and `memory_setting=<path>` (see `<setting>`). `<start>` is its `start` value. The argument given to this command (it may be empty) is "$ARGUMENTS".
+   - **No argument:** these are the step 1 lines, and `<root>` is their `root` value.
+   - **An argument:** it names the root outright, and is used as named. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<argument>" --named` (for a relative path, `"<start>/<argument>"`). With `--named`, the folder itself is the root. Its lines are the step 1 lines, and `<root>` is their `root` value. If it exits 2, tell the user that this is not a folder, ask them for the project root, and wait at the STOP below with nothing else done.
+   - **The step 1 lines say `root_is_home=yes`:** tell the user, in one sentence, that the home folder cannot be a project, because every chat on this device would count as its chats. Ask them to name the project folder, and wait at the STOP below with nothing else done.
 2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` to learn `<projects>`. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. It prints one path per line, relative to `<root>`. A line `.` means `<root>` is a git repo, or a folder inside a larger git repo; every other line is a child repo.
-3. Tell the user: the root, whether it is a git repo (or inside one), and the child repos. Only while `<root>` is the `root` value from step 1.1 with no argument, add by its lines:
-   - `<root>` is `<start>`: nothing more.
-   - `<root>` is not `<start>`, and `start_in_root=yes`: say "This session was started in `<start>`, a folder inside the project at `<root>`; setup works on the whole project at `<root>`."
-   - `<root>` is not `<start>`, and `start_in_root=no`: say "This session was started in `<start>`; its settings name the memory of the project at `<root>`." Ask which folder is the project: `<root>`, or `<start>`.
+3. Tell the user: the root, whether it is a git repo (or inside one), and the child repos. Only while the step 1 lines are those of the first `find-root` run (no argument), add by those lines:
+   - the `root` and `start` values are the same: nothing more.
+   - they differ, and `start_in_root=yes`: say "This session was started in `<start>`, a folder inside the project at `<root>`; setup works on the whole project at `<root>`."
+   - they differ, and `start_in_root=no`: say "This session was started in `<start>`; its settings name the memory of the project at `<root>`." Ask which folder is the project: `<root>`, or `<start>`.
 
-   If `<start>` is not `<root>`, add that setup works best from a session started at `<root>`, and offer to stop so they can do that. Ask:
+   If `<root>` and `<start>` differ (compare the two values as `find-root` printed them), add that setup works best from a session started at `<root>`, and offer to stop so they can do that. Ask:
    - Is this the right root and the right set of repos?
    - Do you start Claude in any other subfolder that should use this memory?
 
 > **STOP.** Change nothing until the user answers. Then:
 > - a clear yes to `<root>` (and its repos), only when `root_is_home=no`: go on with step 2;
-> - only when you asked which folder is the project, `<start>`: take `<start>` as `<root>` and start again at step 1.2;
-> - another folder named as the root: it is used as named. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<folder>"` (for a relative path, `"<start>/<folder>"`), take its `start` value as `<root>`, and start again at step 1.2. If it exits 2, tell the user it is not a folder and ask again, at this STOP. If it prints `root_is_home=yes`, tell the user the home folder cannot be a project and ask again, at this STOP;
+> - only when you asked which folder is the project, `<start>`: run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<start>" --named`. Its lines are the step 1 lines from here on, and `<root>` is their `root` value. Start again at step 1.2;
+> - another folder named as the root: it is used as named. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<folder>" --named` (for a relative path, `"<start>/<folder>"`). If it exits 2, tell the user it is not a folder and ask again, at this STOP. If it prints `root_is_home=yes`, tell the user the home folder cannot be a project and ask again, at this STOP. Otherwise its lines are the step 1 lines from here on, and `<root>` is their `root` value; start again at step 1.2;
 > - anything else, or no clear answer: end the run; nothing was changed.
 
 ## 2. Keep memkit files out of git
@@ -79,17 +81,17 @@ Do this before anything is created or changed. It is safe to run again, and work
 
 ## 4. Pointers
 
-The pointer is the key `"autoMemoryDirectory": "<memory>"` (the absolute path). Before changing anything, note what `<start>/.claude/settings.local.json` holds; steps 5 and 10 need the note:
+The pointer is the key `"autoMemoryDirectory": "<setting>"`: exactly the `memory_setting` value, the full path of `<memory>` in the form Claude Code on this system reads. Before changing anything, note what `<start>/.claude/settings.local.json` holds; steps 5 and 10 need the note:
 
-- `there`: it already holds this exact key and value. If it does, but it was written earlier in this conversation (by you, in this or an earlier `/memkit:setup` or `/memkit:import` run), note it as not there: this session started before it was written.
+- `there`: it already holds this exact key and value (`<setting>`, character for character). If it does, but it was written earlier in this conversation (by you, in this or an earlier `/memkit:setup` or `/memkit:import` run), note it as not there: this session started before it was written.
 - `not there`: anything else (no file, no key, or another value).
 
 The STOP below can change the note to `kept another value`.
 
 1. Write the pointer into `.claude/settings.local.json` of: `<root>`; each child repo other than `.` (`<root>/<repo>`); each extra subfolder the user named in step 1. For each file:
-   - missing: Write `{ "autoMemoryDirectory": "<memory>" }` as formatted JSON;
+   - missing: Write `{ "autoMemoryDirectory": "<setting>" }` as formatted JSON;
    - present without the key: run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" backup "<root>" "<absolute path of that settings.local.json>"`, then Edit to add the key, keeping every other key;
-   - present with this value: leave it;
+   - present with this value (`<setting>`): leave it;
    - present with another value: show both values and ask whether to change it.
 
 > **STOP** (only if a file holds another value). Wait for the answer for each such file. If the user says change it, run the same `backup` command first, then Edit. Otherwise leave the file as it is; if that file is `<start>/.claude/settings.local.json`, change the step 4 note to `kept another value`.
@@ -99,7 +101,7 @@ The STOP below can change the note to `kept another value`.
 
 ## 5. Is this session using the project memory folder?
 
-Your own context for this session names the folder your auto memory is kept in. Compare that path with `<memory>`.
+Your own context for this session names the folder your auto memory is kept in. Compare that path with `<memory>` and `<setting>`. Count two paths as the same folder when they differ only in slash direction (`\` or `/`), drive-letter form (`C:\x`, `C:/x`, `/c/x`) or letter case.
 
 - **Same:** go on to step 6.
 - **Different (or no folder named), and the step 4 note is `not there`:** do step 9 (Device record). Then end the run. Tell the user, in plain words: the memory folder and the pointers are in place; to draw up the map and bring old memories in, start a new Claude Code session in `<root>` and run `/memkit:setup` again there; the reason is that Claude Code lets memkit write memory files without asking each time only in a session that started with the pointer already in place. Also list every file created or changed and every backup made. Do nothing else in this run.
@@ -165,7 +167,7 @@ Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" project-id "<root>"`. It writes t
 
 ## 10. Level
 
-Your own context for this session names the folder your auto memory is kept in. Compare that path with `<memory>`.
+Your own context for this session names the folder your auto memory is kept in. Compare that path with `<memory>` and `<setting>`, as in step 5 (slash direction, drive-letter form and letter case do not count).
 
 - **Same:** the level is `Full`.
 - **Different (or no folder named), and the step 4 (Pointers) note is `there`:** the level is `Chats plus read-only memory`. Say: "Claude Code on this device is not using the project memory folder, so chats still pack, unpack and reopen, the memory folder still travels with the project and can be read through `CLAUDE.md`, but new memories are saved to Claude Code's own hidden folder until setup sorts them in."

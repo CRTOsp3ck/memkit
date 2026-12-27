@@ -188,7 +188,8 @@ EOF3
     echo "memkit: could not write the pack in $out; no pack written" >&2
     return 1
   }
-  if ! tar -czf "$pack" -C "$stage" memkit-pack; then
+  # Written through stdout, so the pack's path never reaches tar (GNU tar reads "C:..." as a remote host).
+  if ! tar -czf - -C "$stage" memkit-pack > "$pack"; then
     rm -f -- "$pack"
     echo "memkit: could not write the pack in $out; no pack written" >&2
     return 1

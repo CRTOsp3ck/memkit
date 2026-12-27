@@ -12,7 +12,7 @@ This makes one pack file (`.tar.gz`) holding the project's memory folder, the ro
 
 ## Names used below
 
-- `<start>`: `${CLAUDE_PROJECT_DIR}`, the folder this session started in.
+- `<start>`: the `start` value that `find-root` prints in step 1, run on `${CLAUDE_PROJECT_DIR}`: the folder this session started in, in full form.
 - `<root>`: the project root (step 1), as an absolute path with no trailing slash.
 - `<projects>`: what `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` prints. Claude Code's hidden chat folders are inside it.
 
@@ -32,14 +32,14 @@ This makes one pack file (`.tar.gz`) holding the project's memory folder, the ro
 
 ## 1. Project root and options
 
-Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints five lines: `root=<path>`, `start=<path>` (this session's start folder), `source=pointer` or `source=start`, `start_in_root=yes` or `start_in_root=no` (whether the start folder is the root or inside it), and `root_is_home=yes` or `root_is_home=no` (whether the root is the home folder or a folder above it). `<root>` is the `root` value. Then, by its lines:
+Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints six lines: `root=<path>`, `start=<path>` (this session's start folder), `source=pointer` or `source=start`, `start_in_root=yes` or `start_in_root=no` (whether the start folder is the root or inside it), `root_is_home=yes` or `root_is_home=no` (whether the root is the home folder or a folder above it), and `memory_setting=<path>` (export does not use it). `<root>` is the `root` value, and `<start>` the `start` value. Then, by its lines:
 
 - `root_is_home=yes`: tell the user, in one sentence, that the home folder cannot be a project, because every chat on this device would count as its chats. Ask them to start Claude Code in the project folder and run `/memkit:export` there. End the run; nothing was written.
-- `<root>` is `<start>`: go on below.
-- `<root>` is not `<start>`, and `start_in_root=yes`: tell the user: "This session was started in `<start>`, a folder inside the project at `<root>`; the pack will hold the whole project at `<root>`: its memory, `CLAUDE.md` and chats." Ask for a clear yes to pack `<root>`.
-- `<root>` is not `<start>`, and `start_in_root=no`: tell the user: "This session was started in `<start>`; its settings name the memory of the project at `<root>`." Then ask which folder is the project to pack: `<root>`, or `<start>`, the folder this session was started in. Say that the pack will hold that folder's memory, `CLAUDE.md` and chats.
+- the `root` and `start` values are the same: go on below.
+- they differ, and `start_in_root=yes`: tell the user: "This session was started in `<start>`, a folder inside the project at `<root>`; the pack will hold the whole project at `<root>`: its memory, `CLAUDE.md` and chats." Ask for a clear yes to pack `<root>`.
+- they differ, and `start_in_root=no`: tell the user: "This session was started in `<start>`; its settings name the memory of the project at `<root>`." Then ask which folder is the project to pack: `<root>`, or `<start>`, the folder this session was started in. Say that the pack will hold that folder's memory, `CLAUDE.md` and chats.
 
-> **STOP** (only if `<root>` is not `<start>`). Then, by the answer:
+> **STOP** (only if the `root` and `start` values differ). Then, by the answer:
 > - a clear yes to `<root>`: go on with `<root>`.
 > - only when you asked which folder is the project, `<start>`: use `<start>` as `<root>` from here on, and go on.
 > - anything else, or no clear answer: end the run; nothing was written.

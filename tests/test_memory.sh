@@ -309,3 +309,21 @@ test_init_memory_refuses_home() { fx_new; ln -s "$HOME" "$FX/homelink"; before=$
                          ( cd "$HOME" && mk_init_memory . ) >/dev/null 2>&1; assert_eq 2 "$?"
                          assert_exit 2 bash "$ROOT/scripts/memkit.sh" init-memory "$HOME"
                          rm -f "$FX/../err.$$"; assert_eq "$before" "$(_snap "$FX")"; }
+
+# Task 13 (F3): MEMORY.md, map.md and INDEX.md saved with Windows line endings (CRLF) by an editor.
+_crlf() { awk '{ printf "%s\r\n", $0 }' "$1" > "$1.t" && mv "$1.t" "$1"; }
+test_add_area_on_crlf_memory_md() { fx_new; r=$(fx_project p); m="$r/.claude/memory"; mk_init_memory "$r"; mk_add_area "$m" one "first"; _crlf "$m/MEMORY.md"
+                         mk_add_area "$m" shaders "shader code" || fail "add-area refused a CRLF MEMORY.md"
+                         assert_eq 1 "$(grep -c "^- \[shaders\](shaders/INDEX.md) — shader code"$'\r'"\$" "$m/MEMORY.md")"
+                         assert_eq 0 "$(grep -c -v $'\r$' "$m/MEMORY.md")"
+                         line=$(grep -n -F '(one/INDEX.md)' "$m/MEMORY.md" | cut -d: -f1); at=$(grep -n -F '(shaders/INDEX.md)' "$m/MEMORY.md" | cut -d: -f1)
+                         assert_eq $((line + 1)) "$at"
+                         mk_add_area "$m" shaders "shader code"; assert_eq 1 "$(grep -c -F '(shaders/INDEX.md)' "$m/MEMORY.md")"; }
+test_drift_on_crlf_files() { _dr_setup; _mf "$m/promo/b.md" body; echo "- [b](b.md) — b" >> "$m/promo/INDEX.md"; echo "- [gone](gone.md) — g" >> "$m/promo/INDEX.md"
+                         echo "- [x](promo/a.md) — x" >> "$m/MEMORY.md"; _crlf "$m/promo/INDEX.md"; _crlf "$m/MEMORY.md"
+                         assert_eq "stray-top-line	promo/a.md	- [x](promo/a.md) — x
+dead-index-line	promo/INDEX.md	gone.md" "$(mk_check_drift "$m")"
+                         _mf "$m/promo/c.md" body; assert_contains "$(mk_check_drift "$m")" "no-index-line	promo/c.md"
+                         case "$(mk_check_drift "$m")" in *$'\r'*) fail "a carriage return in check-drift's output" ;; esac; }
+test_review_list_on_crlf_memory() { _mem_setup; mkdir -p "$m"; _mf "$m/x/a.md" $'---\nname: a\nmodified: 2026-02-01\n---\n**Review by:** 2026-01-01'; _crlf "$m/x/a.md"
+                         assert_eq "overdue	2026-01-01	2026-02-01	x/a.md" "$(mk_review_list "$m" 2026-12-26)"; }

@@ -198,3 +198,39 @@ test_dispatcher_refuses_internal_commands() { fx_new; r=$(fx_project ws); fx_cha
                            assert_eq 2 "$rc"; assert_eq "" "$out"; assert_contains "$(cat "$FX/err")" "usage: memkit.sh <command>"
                          done
                          assert_no_file "$r/.claude"; assert_exit 2 MKS; }
+
+# Task 13 (F5): find-root prints memory_setting=<root>/.claude/memory in the form the system's own programs use:
+# from `pwd -W` or `cygpath -m` where they work (Git Bash), else unchanged (macOS, Linux).
+_ms() { MKS find-root "$@" | sed -n 's/^memory_setting=//p'; }
+test_find_root_memory_setting_unchanged_here() { fx_new; r=$(fx_project ws repo); mkdir -p "$r/.claude/memory"
+                         assert_eq "$(_c "$r/repo")/.claude/memory" "$(_ms "$r/repo")"
+                         _pointer "$r/repo" "$r/.claude/memory"; assert_eq "$(_c "$r")/.claude/memory" "$(_ms "$r/repo")"
+                         assert_eq 6 "$(MKS find-root "$r/repo" | grep -c .)"
+                         assert_eq "memory_setting=$(_c "$r")/.claude/memory" "$(MKS find-root "$r/repo" | sed -n 6p)"; }
+# Where `pwd -W` does not work (bash 3.2 here), cygpath -m is asked; a stand-in cygpath shows the value is used.
+test_find_root_memory_setting_from_cygpath() { fx_new; r=$(fx_project ws); mkdir -p "$FX/bin"
+                         printf '#!/bin/sh\n[ "$1" = -m ] && [ "$2" = -- ] || exit 1\nprintf "C:/msys64%%s\\n" "$3"\n' > "$FX/bin/cygpath"; chmod +x "$FX/bin/cygpath"
+                         assert_eq "C:/msys64$(_c "$r")/.claude/memory" "$(PATH="$FX/bin:$PATH" _ms "$r")"
+                         printf '#!/bin/sh\nexit 1\n' > "$FX/bin/cygpath"; assert_eq "$(_c "$r")/.claude/memory" "$(PATH="$FX/bin:$PATH" _ms "$r")"; }
+# The pointer value's string handling (a value that resolves only on Windows cannot be made honestly on a Mac).
+_pb() { _mk_pointer_base_into "$1" && printf '%s|%s' "$MK_R" "$MK_V"; }
+test_pointer_base_string_forms() { fx_new
+                         assert_eq 'C:\Users\a\ws|C:\Users\a\ws\.claude\memory' "$(_pb 'C:\Users\a\ws\.claude\memory')"
+                         assert_eq 'C:/Users/a/ws|C:/Users/a/ws/.claude/memory' "$(_pb 'C:/Users/a/ws/.claude/memory/')"
+                         assert_eq 'C:\Users\a b\ws|C:\Users\a b\ws\.claude\memory' "$(_pb 'C:\Users\a b\ws\.claude\memory')"
+                         assert_eq 'c:/x|c:/x/.claude/memory' "$(_pb 'c:/x/.claude/memory')"
+                         assert_eq '/a/b|/a/b/.claude/memory' "$(_pb '/a/b/.claude/memory//')"
+                         assert_eq "$HOME/ws|$HOME/ws/.claude/memory" "$(_pb '~/ws/.claude/memory')"
+                         for v in "" "ws/.claude/memory" ".claude/memory" "/a/b/.claude/memory/x" "/a/b/memory" 'C:ws\.claude\memory' "C:/.claude/memories" "~x/.claude/memory"; do
+                           assert_exit 1 _mk_pointer_base_into "$v"
+                         done; }
+# find-root <folder> --named: the folder is the root as named; the pointer rule is not used. All lines are its own.
+test_find_root_named() { fx_new; r=$(fx_project ws repo); mkdir -p "$r/.claude/memory"; _pointer "$r/repo" "$r/.claude/memory"
+                         assert_eq "root=$(_c "$r/repo")
+start=$(_c "$r/repo")
+source=start
+start_in_root=yes
+root_is_home=no
+memory_setting=$(_c "$r/repo")/.claude/memory" "$(MKS find-root "$r/repo/" --named)"
+                         assert_eq "root_is_home=yes" "$(MKS find-root "$HOME" --named | grep '^root_is_home=')"
+                         assert_exit 2 MKS find-root "$r" --other; assert_exit 2 MKS find-root --named; assert_exit 2 MKS find-root "$FX/nope" --named; }

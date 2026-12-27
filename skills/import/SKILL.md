@@ -14,7 +14,7 @@ Tell the user at the start: Claude Code may ask them to allow memkit's script co
 
 ## Names used below
 
-- `<start>`: `${CLAUDE_PROJECT_DIR}`, the folder this session started in.
+- `<start>`: the `start` value that `find-root` prints in step 1.1, run on `${CLAUDE_PROJECT_DIR}`: the folder this session started in, in full form.
 - `<root>`: the project root (step 1), as an absolute path with no trailing slash.
 - `<memory>`: `<root>/.claude/memory`.
 - `<projects>`: what `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` prints. Claude Code's hidden chat folders are inside it.
@@ -43,15 +43,15 @@ Tell the user at the start: Claude Code may ask them to allow memkit's script co
 
 ## 1. Project root and pack
 
-1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints five lines: `root=<path>`, `start=<path>` (this session's start folder), `source=pointer` or `source=start`, `start_in_root=yes` or `start_in_root=no` (whether the start folder is the root or inside it), and `root_is_home=yes` or `root_is_home=no` (whether the root is the home folder or a folder above it). `<root>` is the `root` value. Then, by its lines:
+1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints six lines: `root=<path>`, `start=<path>` (this session's start folder), `source=pointer` or `source=start`, `start_in_root=yes` or `start_in_root=no` (whether the start folder is the root or inside it), `root_is_home=yes` or `root_is_home=no` (whether the root is the home folder or a folder above it), and `memory_setting=<path>` (the full path of `<memory>` in the form Claude Code on this system reads; step 9 uses it). `<root>` is the `root` value, and `<start>` the `start` value. These are the step 1 lines unless the STOP below changes them. Then, by its lines:
    - `root_is_home=yes`: tell the user, in one sentence, that the home folder cannot be a project, because every chat on this device would count as its chats. Ask them to start Claude Code in the project folder and run `/memkit:import` with the pack again there. End the run; nothing was changed.
-   - `<root>` is `<start>`: go on with step 1.2.
-   - `<root>` is not `<start>`, and `start_in_root=yes`: tell the user: "This session was started in `<start>`, a folder inside the project at `<root>`; import works on the whole project at `<root>`." Chats can only be placed right from a session started in the project root, so ask them to start Claude Code in `<root>` and run `/memkit:import` with the pack again there. End the run; nothing was changed.
-   - `<root>` is not `<start>`, and `start_in_root=no`: tell the user: "This session was started in `<start>`; its settings name the memory of the project at `<root>`." Then ask which folder is the project to import into: `<root>`, or `<start>`, the folder this session was started in.
+   - the `root` and `start` values are the same: go on with step 1.2.
+   - they differ, and `start_in_root=yes`: tell the user: "This session was started in `<start>`, a folder inside the project at `<root>`; import works on the whole project at `<root>`." Chats can only be placed right from a session started in the project root, so ask them to start Claude Code in `<root>` and run `/memkit:import` with the pack again there. End the run; nothing was changed.
+   - they differ, and `start_in_root=no`: tell the user: "This session was started in `<start>`; its settings name the memory of the project at `<root>`." Then ask which folder is the project to import into: `<root>`, or `<start>`, the folder this session was started in.
 
 > **STOP** (only if you asked which folder is the project). Then, by the answer:
 > - `<root>`: chats can only be placed right from a session started in the project root, so ask the user to start Claude Code in `<root>` and run `/memkit:import` with the pack again there. End the run; nothing was changed.
-> - `<start>`: use `<start>` as `<root>` from here on, and go on.
+> - `<start>`: run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<start>" --named` (with `--named`, the folder itself is the root). Its lines are the step 1 lines from here on, and `<root>` is their `root` value. Go on.
 > - anything else, or no clear answer: end the run; nothing was changed.
 
 2. If "$ARGUMENTS" is empty, ask the user for the path of the pack file.
@@ -101,7 +101,7 @@ The second run skips everything the first one already brought in. For the report
 
 Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" check-drift "<memory>"`. If it fails with `not a folder`, there is no memory folder: go to step 6. Use only its `incoming` rows; each names a set-aside copy, relative to `<memory>`: the pack's version of a file that differs from the one here. Other rows are for `/memkit:review`; ignore them. Do this even if `memory_incoming` and `memory_ambiguous` are 0, because indexes and the map are set aside without being counted. If there are no `incoming` rows, go to step 6.
 
-**Before the first merge.** Your own context for this session names the folder your auto memory is kept in. If that folder is `<memory>`, go on to the copies below. If it is another folder (or none is named), this session is not using the project memory folder, so Claude Code will ask permission for each memory file changed. Tell the user that, once, and ask them to choose: merge now, or leave the set-aside copies as they are and merge them later with `/memkit:review`, in a new session started after this import (once Claude Code uses the project memory folder there, it will not ask each time).
+**Before the first merge.** Your own context for this session names the folder your auto memory is kept in. Compare it with `<memory>` and with the `memory_setting` value of the step 1 lines; count two paths as the same folder when they differ only in slash direction (`\` or `/`), drive-letter form (`C:\x`, `C:/x`, `/c/x`) or letter case. If that folder is `<memory>`, go on to the copies below. If it is another folder (or none is named), this session is not using the project memory folder, so Claude Code will ask permission for each memory file changed. Tell the user that, once, and ask them to choose: merge now, or leave the set-aside copies as they are and merge them later with `/memkit:review`, in a new session started after this import (once Claude Code uses the project memory folder there, it will not ask each time).
 
 > **STOP** (only if this session is not using the project memory folder). On "merge now": go on to the copies below. On anything else ("later", or no clear answer): change nothing here and go to step 6; the report lists the copies left.
 
@@ -159,7 +159,7 @@ Compare `pack_claude_version` with `local_claude_version` (dotted numbers, part 
 
 Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" map.md`. If it prints nothing, the project has no memory folder set up here: only run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" project-id "<root>"` (it writes this device's record), and in the report tell the user to run `/memkit:setup` to set up memory.
 
-Otherwise, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" show skills/setup/SKILL.md`. It prints the setup command's instructions. Carry out its sections named "Pointers", "Device record" and "Level", in that order, using the names and rules from that file. Where they refer to the project root, child repos or extra subfolders from an earlier setup step, use the ones the user confirmed in step 1 here.
+Otherwise, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" show skills/setup/SKILL.md`. It prints the setup command's instructions. Carry out its sections named "Pointers", "Device record" and "Level", in that order, using the names and rules from that file. Where they refer to the project root, child repos or extra subfolders from an earlier setup step, use the ones the user confirmed in step 1 here; its `<setting>` is the `memory_setting` value of the step 1 lines here.
 
 ## 10. Report
 

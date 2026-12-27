@@ -12,7 +12,7 @@ This keeps the project's memory folder, `<root>/.claude/memory/`, in order. Firs
 
 ## Names used below
 
-- `<start>`: `${CLAUDE_PROJECT_DIR}`, the folder this session started in.
+- `<start>`: the `start` value that `find-root` prints in step 1.1, run on `${CLAUDE_PROJECT_DIR}`: the folder this session started in, in full form.
 - `<root>`: the project root (step 1), as an absolute path with no trailing slash.
 - `<memory>`: `<root>/.claude/memory`.
 - `<only>`: the argument given to this command, "$ARGUMENTS", with any trailing `/` removed. It may be empty. If not, it names the one area whose memories step 6 looks at.
@@ -40,21 +40,21 @@ This keeps the project's memory folder, `<root>/.claude/memory/`, in order. Firs
 
 ## 1. Project root
 
-1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints five lines: `root=<path>`, `start=<path>` (this session's start folder), `source=pointer` or `source=start`, `start_in_root=yes` or `start_in_root=no` (whether the start folder is the root or inside it), and `root_is_home=yes` or `root_is_home=no` (whether the root is the home folder or a folder above it). `<root>` is the `root` value. If `root_is_home=yes`: tell the user, in one sentence, that the home folder cannot be a project, because every chat on this device would count as its chats. Ask them to name the project folder, and wait at the STOP at the end of this step with nothing else done (skip steps 1.2 to 1.5).
+1. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "${CLAUDE_PROJECT_DIR}"`. It prints six lines: `root=<path>`, `start=<path>` (this session's start folder), `source=pointer` or `source=start`, `start_in_root=yes` or `start_in_root=no` (whether the start folder is the root or inside it), `root_is_home=yes` or `root_is_home=no` (whether the root is the home folder or a folder above it), and `memory_setting=<path>` (review does not use it). `<root>` is the `root` value, and `<start>` the `start` value. If `root_is_home=yes`: tell the user, in one sentence, that the home folder cannot be a project, because every chat on this device would count as its chats. Ask them to name the project folder, and wait at the STOP at the end of this step with nothing else done (skip steps 1.2 to 1.5).
 2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" map.md`. If no line it prints is exactly `map.md`, tell the user this project's memory is not set up and to run `/memkit:setup`. End the run.
 3. If `<only>` is not empty, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" INDEX.md`. If no line is exactly `<only>/INDEX.md`, tell the user there is no area named `<only>`, list the areas, and end the run.
 4. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. A line `.` means `<root>` is a git repo, or a folder inside a larger git repo.
 5. Tell the user the root, that its memory folder is set up, and the area to review if `<only>` is given. Only while `<root>` is the `root` value from step 1.1, add by its lines:
-   - `<root>` is `<start>`: nothing more.
-   - `<root>` is not `<start>`, and `start_in_root=yes`: say "This session was started in `<start>`, a folder inside the project at `<root>`; review works on the whole project's memory at `<root>`."
-   - `<root>` is not `<start>`, and `start_in_root=no`: say "This session was started in `<start>`; its settings name the memory of the project at `<root>`." Ask which folder is the project: `<root>`, or `<start>`.
+   - the `root` and `start` values are the same: nothing more.
+   - they differ, and `start_in_root=yes`: say "This session was started in `<start>`, a folder inside the project at `<root>`; review works on the whole project's memory at `<root>`."
+   - they differ, and `start_in_root=no`: say "This session was started in `<start>`; its settings name the memory of the project at `<root>`." Ask which folder is the project: `<root>`, or `<start>`.
 
    Ask if this is the right project.
 
 > **STOP.** Change nothing until the user answers. Then:
 > - a clear yes to `<root>`, only when `root_is_home=no`: go on with step 2;
 > - only when you asked which folder is the project, `<start>`: take `<start>` as `<root>` and start again at step 1.2;
-> - another folder named as the root: it is used as named. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<folder>"` (for a relative path, `"<start>/<folder>"`), take its `start` value as `<root>`, and start again at step 1.2. If it exits 2, tell the user it is not a folder and ask again, at this STOP. If it prints `root_is_home=yes`, tell the user the home folder cannot be a project and ask again, at this STOP;
+> - another folder named as the root: it is used as named. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<folder>" --named` (for a relative path, `"<start>/<folder>"`). With `--named`, the folder itself is the root. If it exits 2, tell the user it is not a folder and ask again, at this STOP. If it prints `root_is_home=yes`, tell the user the home folder cannot be a project and ask again, at this STOP. Otherwise take its `root` value as `<root>` and start again at step 1.2;
 > - anything else, or no clear answer: end the run; nothing was changed.
 
 ## 2. Keep memkit files out of git

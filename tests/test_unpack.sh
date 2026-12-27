@@ -139,3 +139,45 @@ test_import_refuses_home() { src; p=$PACK; fx_new; fx_chat "$HOME" live; ln -s "
                          done
                          assert_exit 2 bash "$ROOT/scripts/memkit.sh" import "$p" "$HOME"
                          assert_eq "$before" "$( ( cd "$FX" && find . | LC_ALL=C sort ) | cksum )"; }
+
+# Task 13 (F4): the pack is written and read through stdout/stdin, so a path with a ":" (C:/...) is never given
+# to tar as a file name. _gnu_tar acts as GNU tar does with such a name (it reads "host:file" as a remote host).
+_gnu_tar() { local a; for a in "$@"; do case "$a" in *:*) echo "tar: Cannot connect to ${a%%:*}: resolve failed" >&2; return 2 ;; esac; done; command tar "$@"; }
+test_pack_path_with_colon_round_trips() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; fx_memory "$r" promo recon; mkdir -p "$FX/o:ut"
+                         tar() { _gnu_tar "$@"; }
+                         out=$(mk_export "$r" --out "$FX/o:ut" 2>"$FX/err"); rc=$?; assert_eq 0 "$rc"
+                         p=$(echo "$out" | sed -n 's/^pack=//p'); assert_file "$p"; cp "$p" "$FX/a:b.tar.gz"
+                         fx_new; r=$(fx_project place/ws); fx_chat "$r" live; cp "$p" "$FX/a:b.tar.gz"
+                         out=$(mk_import "$FX/a:b.tar.gz" "$r" --session-id live --other-project-ok 2>"$FX/err"); rc=$?; assert_eq 0 "$rc"
+                         assert_contains "$out" "chats_added=1"; assert_file "$r/.claude/memory/promo/recon.md"; unset -f tar; }
+test_export_failed_tar_leaves_no_pack() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; mkdir -p "$FX/o"
+                         tar() { echo "tar: disk full" >&2; return 1; }
+                         out=$(mk_export "$r" --out "$FX/o" 2>"$FX/err"); rc=$?; unset -f tar
+                         [ "$rc" -ne 0 ] || fail "expected non-zero exit"; assert_eq "" "$out"
+                         assert_contains "$(cat "$FX/err")" "no pack written"; assert_eq "" "$(find "$FX/o" -type f)"; }
+test_import_unreadable_pack_shows_tar_message() { fx_new; r=$(fx_project ws); fx_chat "$r" live; echo "not a pack" > "$FX/bad.tar.gz"
+                         out=$(mk_import "$FX/bad.tar.gz" "$r" --session-id live 2>"$FX/err"); rc=$?
+                         assert_eq 2 "$rc"; assert_eq "" "$out"
+                         assert_contains "$(cat "$FX/err")" "memkit: this is not a memkit pack, or it cannot be read: $FX/bad.tar.gz"
+                         [ "$(grep -c . "$FX/err")" -ge 2 ] || fail "tar's own message not shown: $(cat "$FX/err")"
+                         assert_eq "memkit:" "$(tail -n 1 "$FX/err" | cut -d' ' -f1)"; assert_no_file "$r/.claude"; }
+
+# Task 13 (F6): with no --session-id, import looks for the hidden folder that holds a chat started in the root
+# (as under Git Bash, where the rebuilt name -c-Users-... is not Claude Code's C--Users-...).
+test_import_no_session_finds_folder_by_start() { src; p=$PACK; fx_new; r=$(fx_project ws repo); d="$(mk_projects_dir)/C--odd-name"; mkdir -p "$d"
+                         printf '{"cwd":"%s","sessionId":"live"}\n' "$r" > "$d/live.jsonl"
+                         out=$(mk_import "$p" "$r" --other-project-ok 2>"$FX/err"); rc=$?; assert_eq 0 "$rc"
+                         assert_contains "$out" "chats_added=2"; assert_file "$d/s1.jsonl"; assert_file "$d-repo/s2.jsonl"
+                         assert_no_file "$(mk_projects_dir)/$(mk_slug "$r")"; }
+test_import_no_session_prefers_slug_of_several() { src; p=$PACK; fx_new; r=$(fx_project ws repo); d="$(mk_projects_dir)/C--odd-name"; mkdir -p "$d"
+                         printf '{"cwd":"%s","sessionId":"live"}\n' "$r" > "$d/live.jsonl"; fx_chat "$r" live2
+                         out=$(mk_import "$p" "$r" --other-project-ok 2>/dev/null); assert_contains "$out" "chats_added=2"
+                         assert_file "$(mk_projects_dir)/$(mk_slug "$r")/s1.jsonl"; assert_no_file "$d/s1.jsonl"; }
+test_import_no_session_several_folders_exits_4() { src; p=$PACK; fx_new; r=$(fx_project ws repo)
+                         for n in C--one C--two; do mkdir -p "$(mk_projects_dir)/$n"; printf '{"cwd":"%s"}\n' "$r" > "$(mk_projects_dir)/$n/a.jsonl"; done
+                         mk_import "$p" "$r" --other-project-ok >/dev/null 2>"$FX/err"; rc=$?; assert_eq 4 "$rc"
+                         assert_contains "$(cat "$FX/err")" "C--one"; assert_contains "$(cat "$FX/err")" "C--two"
+                         assert_no_file "$r/.claude"; assert_eq "" "$(find "$(mk_projects_dir)" -name s1.jsonl)"; }
+# A chat that only worked in the root (started elsewhere) does not make a folder the root's.
+test_import_no_session_ignores_chat_started_elsewhere() { src; p=$PACK; fx_new; r=$(fx_project ws repo); fx_chat_moved "$HOME" h1 "$r"
+                         assert_exit 4 mk_import "$p" "$r" --other-project-ok; assert_no_file "$r/.claude"; }

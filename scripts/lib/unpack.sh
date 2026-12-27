@@ -91,18 +91,60 @@ _mk_u_disk_name() {
   printf '%s\n' "$1"
 }
 
+# _mk_u_started_here <root>: names of the hidden folders that hold a chat whose first stamp is the root itself
+# (a chat started in the root), one per line.
+_mk_u_started_here() {
+  local root="$1" proj d raw
+  proj=$(mk_projects_dir)
+  for d in "$proj"/*/; do
+    d="${d%/}"
+    [ -d "$d" ] || continue
+    while IFS= read -r raw; do
+      [ -n "$raw" ] || continue
+      _mk_stamp_into "$raw"
+      if _mk_inside_into "$root" "$MK_R" && [ "$MK_R" = "." ]; then
+        printf '%s\n' "${d##*/}"
+        break
+      fi
+    done <<EOF2
+$(_mk_first_stamps_dir "$d" | cut -f 2- | LC_ALL=C sort -u)
+EOF2
+  done
+  return 0
+}
+
 # _mk_u_root_folder <root> <session-id>: hidden folder name of the root group, or exit-4 message.
 # With a session id, that session must have been started in the root (its first stamp is the root).
+# Without one: the one hidden folder that holds a chat started in the root; with none, the folder named by the
+# rule (mk_slug), if it exists; with several, the one named by the rule, else none (exit 4, naming them).
 _mk_u_root_folder() {
-  local root="$1" sid="$2" f
+  local root="$1" sid="$2" f="" cands c slug n=0 proj
+  proj=$(mk_projects_dir)
   if [ -n "$sid" ]; then
     f=$(mk_find_session_dir "$sid")
-    if [ -n "$f" ] && ! _mk_started_in "$root" "$(mk_projects_dir)/$f/$sid.jsonl"; then
+    if [ -n "$f" ] && ! _mk_started_in "$root" "$proj/$f/$sid.jsonl"; then
       echo "This session was not started in $root. Start Claude Code in $root and run the import again." >&2
       return 4
     fi
-  elif [ -d "$(mk_projects_dir)/$(mk_slug "$root")" ]; then
-    f=$(_mk_u_disk_name "$(mk_slug "$root")")
+  else
+    slug=$(mk_slug "$root")
+    cands=$(_mk_u_started_here "$root")
+    [ -z "$cands" ] || n=$(printf '%s\n' "$cands" | wc -l | tr -d ' ')
+    if [ "$n" -eq 1 ]; then
+      f=$(_mk_u_disk_name "$cands")
+    elif [ "$n" -eq 0 ]; then
+      [ -d "$proj/$slug" ] && f=$(_mk_u_disk_name "$slug")
+    else
+      while IFS= read -r c; do
+        if [ "$c" = "$slug" ] || { [ -d "$proj/$slug" ] && [ "$proj/$c" -ef "$proj/$slug" ]; }; then f="$c"; break; fi
+      done <<EOF2
+$cands
+EOF2
+      if [ -z "$f" ]; then
+        echo "Several of Claude Code's chat folders hold chats started in $root: $(printf '%s\n' "$cands" | tr '\n' ',' | sed 's/,$//; s/,/, /g'). Import cannot tell which one is this project's, so nothing was imported. Run it again with --session-id and the id of a chat started in $root (its file name in the right folder, without .jsonl)." >&2
+        return 4
+      fi
+    fi
   fi
   if [ -z "$f" ]; then
     echo "Cannot find this project's chat folder. Start Claude once in $root, exit, and run the import again." >&2
@@ -220,7 +262,7 @@ mk_import() {
   local usage="usage: memkit.sh import <pack> <root> [--session-id <id>] [--group-map <group>=<target-group>|<group>=skip]... [--other-project-ok]"
   local MK_CP_STOPPED="import stopped; chats already copied stay, run it again to carry on"
   [ $# -ge 2 ] || { echo "$usage" >&2; return 2; }
-  local pack="$1" root="${2%/}" sid="" maps="" other_ok=0 un rc
+  local pack="$1" root="${2%/}" sid="" maps="" other_ok=0 un rc terr
   shift 2
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -242,7 +284,15 @@ mk_import() {
   [ -f "$pack" ] || { echo "memkit: pack not found: $pack" >&2; return 2; }
   case "$pack" in /*|[A-Za-z]:*) ;; *) pack="$(cd -- "$(dirname -- "$pack")" && pwd)/${pack##*/}" ;; esac
   un=$(mktemp -d "${TMPDIR:-/tmp}/memkit-unpack.XXXXXX") || return 1
-  if ! tar -xzf "$pack" -C "$un" 2>/dev/null || [ ! -f "$un/memkit-pack/manifest.txt" ]; then
+  # Read through stdin, so the pack's path never reaches tar (GNU tar reads "C:..." as a remote host).
+  # When tar fails, its own message is shown first.
+  if ! terr=$(tar -xzf - -C "$un" < "$pack" 2>&1 >/dev/null); then
+    rm -rf "$un"
+    [ -z "$terr" ] || printf '%s\n' "$terr" >&2
+    echo "memkit: this is not a memkit pack, or it cannot be read: $pack" >&2
+    return 2
+  fi
+  if [ ! -f "$un/memkit-pack/manifest.txt" ]; then
     rm -rf "$un"
     echo "memkit: this is not a memkit pack, or it cannot be read: $pack" >&2
     return 2

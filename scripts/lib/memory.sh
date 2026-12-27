@@ -76,7 +76,8 @@ mk_add_area() {
   local mem="${1%/}" area="$2" desc="$3" file line tmp
   _mk_mem_area_ok "$area" || return 2
   file="$mem/MEMORY.md"
-  if [ ! -f "$file" ] || ! grep -Fxq -- "$MK_AREA_MARKER" "$file"; then
+  # A line saved with a Windows ending (CRLF) still matches: the carriage return is dropped for matching.
+  if [ ! -f "$file" ] || ! tr -d '\r' < "$file" | grep -Fxq -- "$MK_AREA_MARKER"; then
     echo "memkit: $file is missing or has no $MK_AREA_MARKER line; run init-memory first" >&2
     return 2
   fi
@@ -85,12 +86,14 @@ mk_add_area() {
   grep -Fq -- "- [$area]($area/INDEX.md)" "$file" && return 0
   line="- [$area]($area/INDEX.md) — $desc"
   tmp="$file.memkit-tmp"
-  # The new line goes at the end of the list that follows the marker.
+  # The new line goes at the end of the list that follows the marker, with the same line ending as the marker
+  # line (CRLF in a file a Windows editor saved), so the file never mixes endings.
   NEWLINE="$line" MARKER="$MK_AREA_MARKER" awk '
-    state == 1 && $0 !~ /^- \[/ { print ENVIRON["NEWLINE"]; state = 2 }
+    { l = $0; cr = ""; if (sub(/\r$/, "", l)) cr = "\r" }
+    state == 1 && l !~ /^- \[/ { print ENVIRON["NEWLINE"] eol; state = 2 }
     { print }
-    $0 == ENVIRON["MARKER"] && state == 0 { state = 1 }
-    END { if (state == 1) print ENVIRON["NEWLINE"] }
+    l == ENVIRON["MARKER"] && state == 0 { state = 1; eol = cr }
+    END { if (state == 1) print ENVIRON["NEWLINE"] eol }
   ' "$file" > "$tmp" || { rm -f -- "$tmp"; return 1; }
   mv -f -- "$tmp" "$file" || { rm -f -- "$tmp"; echo "memkit: could not write $file" >&2; return 1; }
 }
@@ -217,6 +220,7 @@ EOF2
 # _mk_mem_modified <file>: the modified: value from the frontmatter, or empty.
 _mk_mem_modified() {
   awk '
+    { sub(/\r$/, "") }
     NR == 1 && $0 != "---" { exit }
     NR > 1 && $0 == "---" { exit }
     /^[ \t]*modified:/ { sub(/^[ \t]*modified:[ \t]*/, ""); gsub(/["\r]/, ""); print; exit }
@@ -291,12 +295,13 @@ _mk_mem_stray_target() {
 }
 
 # _mk_mem_index_lines <INDEX.md>: the lines that list memories. If the file has a "## Memories" heading,
-# only the list lines under it (up to the next # or ## heading); otherwise every line.
+# only the list lines under it (up to the next # or ## heading); otherwise every line. Carriage returns (a file
+# saved with Windows line endings) are dropped, so they never stop a match.
 _mk_mem_index_lines() {
-  if grep -q "^## Memories[[:space:]]*$" "$1"; then
-    awk '/^## Memories[ \t\r]*$/ { s = 1; next } /^##? / { s = 0 } s && /^[ \t]*[-*+][ \t]/' "$1"
+  if tr -d '\r' < "$1" | grep -q "^## Memories[[:space:]]*$"; then
+    tr -d '\r' < "$1" | awk '/^## Memories[ \t]*$/ { s = 1; next } /^##? / { s = 0 } s && /^[ \t]*[-*+][ \t]/'
   else
-    cat -- "$1"
+    tr -d '\r' < "$1"
   fi
 }
 
@@ -307,6 +312,7 @@ mk_check_drift() {
   [ -d "$mem" ] || { echo "memkit: not a folder: $mem" >&2; return 2; }
   if [ -f "$mem/MEMORY.md" ]; then
     while IFS= read -r line; do
+      line="${line%$'\r'}"
       t=$(_mk_mem_stray_target "$line")
       [ -n "$t" ] && printf 'stray-top-line\t%s\t%s\n' "$t" "$line"
     done < "$mem/MEMORY.md"
