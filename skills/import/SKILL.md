@@ -59,11 +59,11 @@ Tell the user at the start: Claude Code may ask them to allow memkit's script co
 > **STOP** (only if you asked for the path). Wait for the path. Do nothing else until they give it.
 
 3. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" projects-dir` to learn `<projects>`. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" child-repos "<root>"`. It prints one path per line, relative to `<root>`. A line `.` means `<root>` is a git repo, or a folder inside a larger git repo; every other line is a child repo.
-4. Tell the user: the root, whether it is a git repo (or inside one), the child repos, and the pack. Ask:
-   - Is this the right root and the right set of repos?
+4. Tell the user: the root, whether it is a git repo (or inside one), the child repos, and the pack. Then list the settings files step 9 will write if the project's memory is set up after the import (it then has a `map.md`), so the user's yes covers them: `.claude/settings.local.json` in `<root>` and in each child repo other than `.`, each getting the key `"autoMemoryDirectory": "<setting>"`, with `<setting>` the `memory_setting` value of the step 1 lines. Read each one first (do not change it) and mark it `will be created`, `will get one key added, backed up first`, `already set, left as it is`, or `holds another value; step 9 will ask you` (show the value). Add that each extra subfolder they name below gets the same, and that naming it is their yes for that file. Ask:
+   - Is this the right root and the right set of repos, and may the import write these settings files?
    - Do you start Claude in any other subfolder that should use this memory?
 
-> **STOP.** Change nothing until the user confirms. If they name another root, end the run: tell them to start Claude Code in that folder and run `/memkit:import <pack>` there. Chats can only be placed right from a session started in the root.
+> **STOP.** Change nothing until the user confirms. A yes to the root that leaves out the settings files means step 9 writes no settings file. If they name another root, end the run: tell them to start Claude Code in that folder and run `/memkit:import <pack>` there. Chats can only be placed right from a session started in the root.
 
 ## 2. Keep memkit files out of git
 
@@ -159,7 +159,7 @@ Compare `pack_claude_version` with `local_claude_version` (dotted numbers, part 
 
 Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" map.md`. If it prints nothing, the project has no memory folder set up here: only run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" project-id "<root>"` (it writes this device's record), and in the report tell the user to run `/memkit:setup` to set up memory.
 
-Otherwise, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" show skills/setup/SKILL.md`. It prints the setup command's instructions. Carry out its sections named "Pointers", "Device record" and "Level", in that order, using the names and rules from that file. Where they refer to the project root, child repos or extra subfolders from an earlier setup step, use the ones the user confirmed in step 1 here; its `<setting>` is the `memory_setting` value of the step 1 lines here.
+Otherwise, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" show skills/setup/SKILL.md`. It prints the setup command's instructions. Carry out its sections named "Pointers", "Device record" and "Level", in that order, using the names and rules from that file. Where they refer to the project root, child repos or extra subfolders from an earlier setup step, use the ones the user confirmed in step 1 here; its `<setting>` is the `memory_setting` value of the step 1 lines here. If the user said no to the settings files in step 1, carry out "Pointers" only as far as its note on `<start>/.claude/settings.local.json`: write no settings file, and say so in the report.
 
 ## 10. Report
 

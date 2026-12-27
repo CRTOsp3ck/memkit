@@ -52,12 +52,20 @@ Tell the user at the start: Claude Code will ask them to allow memkit's script c
    - they differ, and `start_in_root=yes`: say "This session was started in `<start>`, a folder inside the project at `<root>`; setup works on the whole project at `<root>`."
    - they differ, and `start_in_root=no`: say "This session was started in `<start>`; its settings name the memory of the project at `<root>`." Ask which folder is the project: `<root>`, or `<start>`.
 
-   If `<root>` and `<start>` differ (compare the two values as `find-root` printed them), add that setup works best from a session started at `<root>`, and offer to stop so they can do that. Ask:
-   - Is this the right root and the right set of repos?
+   If `<root>` and `<start>` differ (compare the two values as `find-root` printed them), add that setup works best from a session started at `<root>`, and offer to stop so they can do that.
+
+   Then list the settings files step 4 will write, so the user's yes covers them: `.claude/settings.local.json` in `<root>` and in each child repo other than `.`. Read each one first (do not change it) and mark it:
+   - `will be created`, holding only `"autoMemoryDirectory": "<setting>"`;
+   - `will get one key added, backed up first`: the key `"autoMemoryDirectory": "<setting>"`, every other key kept;
+   - `already set, left as it is` (it holds that key with exactly that value);
+   - `holds another value; step 4 will ask you` (show the value).
+
+   Add that each extra subfolder they name below gets the same in its `.claude/settings.local.json`, and that naming it is their yes for that file. Ask:
+   - Is this the right root and the right set of repos, and may setup write these settings files?
    - Do you start Claude in any other subfolder that should use this memory?
 
 > **STOP.** Change nothing until the user answers. Then:
-> - a clear yes to `<root>` (and its repos), only when `root_is_home=no`: go on with step 2;
+> - a clear yes to `<root>` (its repos and the settings files listed), only when `root_is_home=no`: go on with step 2;
 > - only when you asked which folder is the project, `<start>`: run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<start>" --named`. Its lines are the step 1 lines from here on, and `<root>` is their `root` value. Start again at step 1.2;
 > - another folder named as the root: it is used as named. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" find-root "<folder>" --named` (for a relative path, `"<start>/<folder>"`). If it exits 2, tell the user it is not a folder and ask again, at this STOP. If it prints `root_is_home=yes`, tell the user the home folder cannot be a project and ask again, at this STOP. Otherwise its lines are the step 1 lines from here on, and `<root>` is their `root` value; start again at step 1.2;
 > - anything else, or no clear answer: end the run; nothing was changed.
@@ -71,24 +79,24 @@ Do this before anything is created or changed. It is safe to run again, and work
 
 ## 3. Memory folder
 
-1. Only if `<start>` is a child repo or inside one: Read `<memory>/MEMORY.md` with the Read tool.
-   - It reads, or the file does not exist: go on.
-   - Permission is refused: Read `<root>/<repo>/.claude/settings.local.json` for the child repo `<repo>` that holds `<start>`.
-     - If its `permissions.additionalDirectories` does not yet list `<memory>`, add it (create `permissions` or the list if missing, keep every existing entry; if the file exists, first run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" backup "<root>" "<root>/<repo>/.claude/settings.local.json"`). Tell the user you did, and ask them to start a new session and run `/memkit:setup` again (best at `<root>`).
-     - If it already lists `<memory>`, tell the user plainly: on this device, project memory works only for sessions started at the project root. Never fall back to memory per repo.
-     - In both cases, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" git-exclude "<root>/<repo>" .claude/settings.local.json`, then end the run.
+1. Only if `<start>` is a child repo or inside one: Read `<memory>/MEMORY.md` with the Read tool. If it reads, or the file does not exist, go on with step 3.2. If permission is refused, Read `<root>/<repo>/.claude/settings.local.json` for the child repo `<repo>` that holds `<start>`, then:
+   - its `permissions.additionalDirectories` already lists `<setting>` (or `<memory>`): tell the user plainly: on this device, project memory works only for sessions started at the project root. Never fall back to memory per repo. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" git-exclude "<root>/<repo>" .claude/settings.local.json`, then end the run.
+   - otherwise: show the user the exact change. In `<root>/<repo>/.claude/settings.local.json` (created if it does not exist, backed up first if it does), the key `permissions.additionalDirectories` gets one entry, `"<setting>"`; `permissions` or the list is created if missing, and every existing key and entry stays. Say what it grants: Claude Code sessions started in `<repo>` on this device may read and write files in the project memory folder, `<memory>`, and nothing more. Ask for a clear yes to add it.
+
+> **STOP** (only if you showed the `permissions.additionalDirectories` change). On a clear yes: if the file exists, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" backup "<root>" "<root>/<repo>/.claude/settings.local.json"` (if it fails, add nothing), then add the entry (Edit, or Write when the file does not exist); tell the user it was added and ask them to start a new session and run `/memkit:setup` again (best at `<root>`). On anything else: add nothing, and tell the user that it was not added, so sessions started in `<repo>` will not see the project memory on this device; setup can be run from a session started at `<root>`. In both cases, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" git-exclude "<root>/<repo>" .claude/settings.local.json`, then end the run, listing every file created or changed and every backup made.
+
 2. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" map.md`. If it prints nothing, there is no map yet: run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" init-memory "<root>"`. It makes the folder skeleton and leaves anything already there as it is.
 
 ## 4. Pointers
 
-The pointer is the key `"autoMemoryDirectory": "<setting>"`: exactly the `memory_setting` value, the full path of `<memory>` in the form Claude Code on this system reads. Before changing anything, note what `<start>/.claude/settings.local.json` holds; steps 5 and 10 need the note:
+The pointer is the key `"autoMemoryDirectory": "<setting>"`: exactly the `memory_setting` value, the full path of `<memory>` in the form Claude Code on this system reads. The user's yes at the step 1 STOP (in `/memkit:import`, at its step 1 STOP) covers creating each settings file listed there, or named there as an extra subfolder, and adding this one key to it; a file that was not listed or named is not touched. Before changing anything, note what `<start>/.claude/settings.local.json` holds; steps 5 and 10 need the note:
 
 - `there`: it already holds this exact key and value (`<setting>`, character for character). If it does, but it was written earlier in this conversation (by you, in this or an earlier `/memkit:setup` or `/memkit:import` run), note it as not there: this session started before it was written.
 - `not there`: anything else (no file, no key, or another value).
 
 The STOP below can change the note to `kept another value`.
 
-1. Write the pointer into `.claude/settings.local.json` of: `<root>`; each child repo other than `.` (`<root>/<repo>`); each extra subfolder the user named in step 1. For each file:
+1. Write the pointer into `.claude/settings.local.json` of: `<root>`; each child repo other than `.` (`<root>/<repo>`); each extra subfolder the user named in step 1. Tell the user what you do to each file. For each file:
    - missing: Write `{ "autoMemoryDirectory": "<setting>" }` as formatted JSON;
    - present without the key: run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" backup "<root>" "<absolute path of that settings.local.json>"`, then Edit to add the key, keeping every other key;
    - present with this value (`<setting>`): leave it;

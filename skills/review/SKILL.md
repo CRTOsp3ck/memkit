@@ -1,6 +1,6 @@
 ---
 name: review
-description: Keep this project's memory in order. Repairs the index files, then goes through memories to keep, update or archive each.
+description: Keep this project's memory in order. Proposes repairs to the index files, then goes through memories to keep, update or archive each.
 argument-hint: [area]
 disable-model-invocation: true
 allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" *)
@@ -8,7 +8,7 @@ allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" *)
 
 # memkit review
 
-This keeps the project's memory folder, `<root>/.claude/memory/`, in order. First it repairs the index files, so each memory is listed once, in its own area's `INDEX.md`. Then it goes through memories, those past their review date first, and proposes to keep, update or archive each. Only what the user approves is done. Nothing is ever deleted: archiving moves a memory into `archive/`. Follow the steps in order. Where a step says **STOP**, end your turn and wait for the user's answer.
+This keeps the project's memory folder, `<root>/.claude/memory/`, in order. First it proposes repairs to the index files, so each memory is listed once, in its own area's `INDEX.md`, and makes them on the user's yes. Then it goes through memories, those past their review date first, and proposes to keep, update or archive each. Only what the user approves is done. Nothing is ever deleted: archiving moves a memory into `archive/`. Follow the steps in order. Where a step says **STOP**, end your turn and wait for the user's answer.
 
 ## Names used below
 
@@ -17,7 +17,7 @@ This keeps the project's memory folder, `<root>/.claude/memory/`, in order. Firs
 - `<memory>`: `<root>/.claude/memory`.
 - `<only>`: the argument given to this command, "$ARGUMENTS", with any trailing `/` removed. It may be empty. If not, it names the one area whose memories step 6 looks at.
 - **area**: a folder directly inside `<memory>`, other than `archive`, that holds an `INDEX.md`. `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" INDEX.md` prints one line `<area>/INDEX.md` per area; ignore a bare `INDEX.md` and lines with more than one `/`. `<memory>/map.md` says what belongs in each area.
-- **index line** of a memory whose file name is `<file>` (the name only, exactly as it is, spaces included): `- [<name>](<file>) — <description>`, with `<name>` and `<description>` from the memory's frontmatter (if one is missing, use the file name without `.md`, or a one-line summary of the body). It goes under the `## Memories` heading of its area's `INDEX.md`; add that heading at the end if it is missing. An `INDEX.md` already **has a line** for `<file>` if `](<file>)` appears on a list line under its `## Memories` heading (anywhere in the file, if it has no such heading). Lines under `## Always for this area` are rules, not memory lines: never change or remove them (only the import section in step 5 may add one, on the user's yes).
+- **index line** of a memory whose file name is `<file>` (the name only, exactly as it is, spaces included): `- [<name>](<file>) — <description>`, with `<name>` and `<description>` from the memory's frontmatter (if one is missing, use the file name without `.md`, or a one-line summary of the body). It goes under the `## Memories` heading of its area's `INDEX.md`; add that heading at the end if it is missing. An `INDEX.md` already **has a line** for `<file>` if `](<file>)`, `](<file>#` or `](<file> "` appears on a list line under its `## Memories` heading (anywhere in the file, if it has no such heading). Lines under `## Always for this area` are rules, not memory lines: never change or remove them (only the import section in step 5 may add one, on the user's yes).
 
 ## Rules for the whole run
 
@@ -61,18 +61,26 @@ This keeps the project's memory folder, `<root>/.claude/memory/`, in order. Firs
 
 This run writes copies into `<root>/.claude/memkit-backups/` and review dates into `<root>/.claude/memkit.local`. If `child-repos` printed `.`, run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" git-exclude "<root>" .claude/settings.local.json .claude/memory/ .claude/memkit.local .claude/memkit-backups/`. It is safe to run again.
 
-## 3. Repairs that need no question
+Your own context for this session names the folder your auto memory is kept in. If it is not `<memory>` (count two paths as the same folder when they differ only in slash direction, drive-letter form such as `C:\x`, `C:/x` or `/c/x`, or letter case), tell the user once: this session is not using the project memory folder, so Claude Code will ask permission for each memory file this run changes.
 
-Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" check-drift "<memory>"`. Each row is a kind, a tab, then details; paths are relative to `<memory>`. No rows means nothing to repair: go to step 6. Keep the output; steps 4, 5 and 8 use it. Handle the rows by kind, in this order, and report each repair to the user in one line, with the backup path if one was made. A line this step leaves unchanged is listed in the report (step 8) for the user to decide.
+## 3. Repairs to the index files
+
+Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" check-drift "<memory>"`. Each row is a kind, a tab, then details; paths are relative to `<memory>`. No rows means nothing to repair: go to step 6. Keep the output; steps 4, 5 and 8 use it.
+
+First work out the repairs, without changing anything: go through the rows by kind, in the order below, and note each planned repair (the file, and the exact line to add or remove). A line this step leaves unchanged is listed in the report (step 8) for the user to decide.
 
 1. `stray-top-line`, a tab, `<target>`, a tab, the whole line: a list line in `MEMORY.md` (which should list areas only) whose link points at `<target>`, a `.md` path inside `<memory>` (any `#part` already cut off). `<file>` is the last part of `<target>`. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" "<file>"`. It prints the path of every file with that name. Compare them with `<target>` (drop a leading `./` from `<target>` first):
-   - `<target>` is printed, and it is `<area>/<file>` in an area: unless `<area>/INDEX.md` has a line for `<file>`, add the stray line to it under `## Memories`, with its link target changed to `<file>`. Then back up `MEMORY.md` and Edit it to remove the stray line.
+   - `<target>` is printed, and it is `<area>/<file>` in an area: plan to add the stray line to `<area>/INDEX.md` under `## Memories`, with its link target changed to `<file>` (unless it has a line for `<file>`), and to remove the stray line from `MEMORY.md`.
    - `<target>` is printed, and it is a memory out of place (at the top of `<memory>`, or in a folder that is not an area): leave the line; it is handled with that memory in step 4.
    - `<target>` is not printed (nothing is at the linked path), and exactly one path is printed, `<area>/<file>` in an area: the same repair as the first case, for that file. Say where it was found.
    - anything else (`<target>` is under `archive/`; or nothing is at the linked path and the name is found only under `archive/`, more than once, or not at all): do not change `MEMORY.md`.
-2. `no-index-line`, a tab, `<path>`: a memory with no line in its folder's `INDEX.md` (where that file has a `## Memories` heading, only list lines under it count). If `<path>` is `<area>/<file>` in an area, add its index line to `<area>/INDEX.md`, unless it has a line for `<file>` under `## Memories` by now. Otherwise (a file at the top of `<memory>`, or in a folder that is not an area) the memory is out of place: leave it for step 4.
-3. `dead-index-line`, a tab, `<index>` (an `INDEX.md`), a tab, `<target>`: a line in `<index>` whose link points at nothing. The linked path is `<target>` taken from the folder of `<index>`. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" "<last part of target>"`. If one printed path is the linked path itself, change nothing. Otherwise, only if the line is a list line under the `## Memories` heading of `<index>` and its link is `(<target>)`: back up `<index>`, Edit it to remove that line, and if `memory-find` printed paths, say where the memory is now (moved, or under `archive/`). In any other case (`<index>` has no `## Memories` heading, or the line is not under it) change nothing.
+2. `no-index-line`, a tab, `<path>`: a memory with no line in its folder's `INDEX.md` (where that file has a `## Memories` heading, only list lines under it count). If `<path>` is `<area>/<file>` in an area, plan to add its index line to `<area>/INDEX.md`, unless it has a line for `<file>` under `## Memories`, or a repair planned above already adds one. Otherwise (a file at the top of `<memory>`, or in a folder that is not an area) the memory is out of place: leave it for step 4.
+3. `dead-index-line`, a tab, `<index>` (an `INDEX.md`), a tab, `<target>`: a line in `<index>` whose link points at nothing. The linked path is `<target>` taken from the folder of `<index>`. Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" memory-find "<memory>" "<last part of target>"`. If one printed path is the linked path itself, change nothing. Otherwise, only if the line is a list line under the `## Memories` heading of `<index>` and its link is `(<target>)` (or `<target>` followed by a `#part` or a title): plan to remove that line from `<index>`, and if `memory-find` printed paths, say where the memory is now (moved, or under `archive/`). In any other case (`<index>` has no `## Memories` heading, or the line is not under it) change nothing.
 4. `unsorted` and `incoming` rows are handled in steps 4 and 5.
+
+If you planned no repair, go to step 4. Otherwise show the user all the planned repairs as one numbered list: for each, the file, and the exact line to add or remove. Ask for a clear yes to make them.
+
+> **STOP** (only if you listed repairs). On a clear yes: make the repairs in the list order. Back up `MEMORY.md` or an `INDEX.md` before the first line is removed from it (adding a line to an `INDEX.md` needs no backup), Edit, and report each repair in one line, with the backup path if one was made. On anything else, or no clear answer: change nothing here and go on with step 4; the report (step 8) says the repairs were skipped.
 
 ## 4. Questions on filing
 
@@ -116,7 +124,7 @@ Then, if any memory was kept or updated in this run, run once `"${CLAUDE_PLUGIN_
 
 Run `"${CLAUDE_PLUGIN_ROOT}/scripts/memkit.sh" check-drift "<memory>"` again. Then tell the user, briefly:
 
-- the repairs made in steps 3 to 5, and any rows `check-drift` still prints (what was left open);
+- the repairs made in steps 3 to 5, or that the step 3 repairs were skipped, and any rows `check-drift` still prints (what was left open);
 - each line steps 3.1 and 3.3 left unchanged, with its file and why, for the user to decide;
 - how many memories were kept, updated, archived, and left undecided;
 - how many memories in the list were not looked at in this run;
