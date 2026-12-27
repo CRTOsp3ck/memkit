@@ -50,3 +50,10 @@ test_mark_reviewed_cli() { fx_new; r=$(fx_project p)
                          bash "$ROOT/scripts/memkit.sh" mark-reviewed "$r" a.md today=2026-05-01 || fail "cli mark failed"
                          assert_eq "a.md	2026-05-01" "$(mk_record_list "$r" reviewed)"
                          assert_exit 2 bash "$ROOT/scripts/memkit.sh" mark-reviewed "$r"; }
+
+# Task 13: when the new record file cannot be written, the old one is left as it was and the failure is returned.
+test_id_rewrite_failure_keeps_record() { fx_new; r=$(fx_project p); mkdir -p "$r/.claude/memory"; echo id-a > "$r/.claude/memory/.memkit-id"
+                         printf 'id\tid-b\nchats\t.\tfolder-x\timported\n' > "$r/.claude/memkit.local"; before=$(cat "$r/.claude/memkit.local")
+                         chmod 555 "$r/.claude"; mk_project_id "$r" >/dev/null 2>&1; rc=$?; chmod 755 "$r/.claude"
+                         assert_eq 1 "$rc"; assert_eq "$before" "$(cat "$r/.claude/memkit.local")"
+                         assert_eq "" "$(find "$r/.claude" -name 'memkit.local.tmp*')"; }

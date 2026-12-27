@@ -181,3 +181,73 @@ test_import_no_session_several_folders_exits_4() { src; p=$PACK; fx_new; r=$(fx_
 # A chat that only worked in the root (started elsewhere) does not make a folder the root's.
 test_import_no_session_ignores_chat_started_elsewhere() { src; p=$PACK; fx_new; r=$(fx_project ws repo); fx_chat_moved "$HOME" h1 "$r"
                          assert_exit 4 mk_import "$p" "$r" --other-project-ok; assert_no_file "$r/.claude"; }
+
+# Task 13 (F11): a set-aside CLAUDE.md copy is never written over. An older CLAUDE.md.incoming survives a second
+# import; a different incoming file goes to CLAUDE.md.2.incoming (then .3.); the same one is left as it is.
+_claude_pack() { local d k; fx_new; d=$(fx_project ws); fx_chat "$d" s1; printf '%s\n' "$1" > "$d/CLAUDE.md"; k=$(mktemp -d "$MK_RUN_TMP/keep.XXXXXX")
+                 mk_export "$d" --out "$k" 2>/dev/null | sed -n 's/^pack=//p'; }
+test_import_keeps_older_claude_md_incoming() { p1=$(_claude_pack "pack one"); p2=$(_claude_pack "pack two"); p3=$(_claude_pack "pack three")
+                         fx_new; r=$(fx_project ws); fx_chat "$r" live; echo local > "$r/CLAUDE.md"
+                         out=$(mk_import "$p1" "$r" --session-id live --other-project-ok); assert_contains "$out" "claude_md=incoming"
+                         assert_contains "$out" "claude_md_incoming=CLAUDE.md.incoming"; assert_eq "pack one" "$(cat "$r/CLAUDE.md.incoming")"
+                         out=$(mk_import "$p2" "$r" --session-id live --other-project-ok); assert_contains "$out" "claude_md_incoming=CLAUDE.md.2.incoming"
+                         assert_eq "pack one" "$(cat "$r/CLAUDE.md.incoming")"; assert_eq "pack two" "$(cat "$r/CLAUDE.md.2.incoming")"
+                         out=$(mk_import "$p2" "$r" --session-id live --other-project-ok); assert_contains "$out" "claude_md_incoming=CLAUDE.md.2.incoming"
+                         assert_no_file "$r/CLAUDE.md.3.incoming"
+                         out=$(mk_import "$p1" "$r" --session-id live --other-project-ok); assert_contains "$out" "claude_md_incoming=CLAUDE.md.incoming"
+                         out=$(mk_import "$p3" "$r" --session-id live --other-project-ok); assert_contains "$out" "claude_md_incoming=CLAUDE.md.3.incoming"
+                         assert_eq "pack three" "$(cat "$r/CLAUDE.md.3.incoming")"; assert_eq local "$(cat "$r/CLAUDE.md")"
+                         out=$(mk_resolve_incoming "$r" "$r/CLAUDE.md.2.incoming") || fail "resolve refused CLAUDE.md.2.incoming"
+                         assert_no_file "$r/CLAUDE.md.2.incoming"; assert_contains "$out" "/resolved/CLAUDE.md.2.incoming"; }
+test_import_claude_md_incoming_key_empty_otherwise() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live
+                         out=$(mk_import "$PACK" "$r" --session-id live); assert_contains "$out" "claude_md=copied"
+                         assert_eq "claude_md_incoming=" "$(printf '%s\n' "$out" | grep '^claude_md_incoming=')"; }
+
+# Task 13: import prints backup_dir: the backups folder when a backup was made, else empty.
+test_import_backup_dir_when_chat_replaced() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live
+                         d="$(mk_projects_dir)/$(mk_slug "$r")"; head -1 "$SRC_S1_COPY" > "$d/s1.jsonl"
+                         out=$(mk_import "$PACK" "$r" --session-id live); b=$(printf '%s\n' "$out" | sed -n 's/^backup_dir=//p')
+                         [ -n "$b" ] || fail "no backup_dir"; assert_file "$b/$(mk_slug "$r")/s1.jsonl"; }
+test_import_backup_dir_when_memory_backed_up() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live; mkdir -p "$r/.claude/memory"; echo x > "$r/.claude/memory/x.md"
+                         out=$(mk_import "$PACK" "$r" --session-id live); b=$(printf '%s\n' "$out" | sed -n 's/^backup_dir=//p')
+                         [ -n "$b" ] || fail "no backup_dir"; assert_file "$b/memory/x.md"; }
+test_import_backup_dir_empty_without_backup() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live
+                         out=$(mk_import "$PACK" "$r" --session-id live); assert_eq "backup_dir=" "$(printf '%s\n' "$out" | grep '^backup_dir=')"
+                         assert_no_file "$r/.claude/memkit-backups"; }
+# Task 13: a backup name already taken is never written over; the next free name is used.
+test_import_chat_backup_takes_free_name() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live; s=$(mk_slug "$r")
+                         d="$(mk_projects_dir)/$s"; head -1 "$SRC_S1_COPY" > "$d/s1.jsonl"; b="$r/.claude/memkit-backups/20260101-000000/$s"
+                         mkdir -p "$b"; echo first > "$b/s1.jsonl"; echo second > "$b/s1.jsonl.$$"
+                         MEMKIT_STAMP=20260101-000000 mk_import "$PACK" "$r" --session-id live >/dev/null
+                         assert_eq first "$(cat "$b/s1.jsonl")"; assert_eq second "$(cat "$b/s1.jsonl.$$")"
+                         assert_eq "$(head -1 "$SRC_S1_COPY")" "$(cat "$b/s1.jsonl.1")"; }
+test_memory_merge_backup_takes_free_name() { fx_new; mkdir -p "$FX/in" "$FX/mem" "$FX/bk/memory" "$FX/bk/memory.$$"
+                         echo new > "$FX/in/a.md"; echo local > "$FX/mem/a.md"; echo one > "$FX/bk/memory/a.md"; echo two > "$FX/bk/memory.$$/a.md"
+                         mk_memory_merge "$FX/in" "$FX/mem" "$FX/bk" >/dev/null
+                         assert_eq one "$(cat "$FX/bk/memory/a.md")"; assert_eq two "$(cat "$FX/bk/memory.$$/a.md")"
+                         assert_eq local "$(cat "$FX/bk/memory.1/a.md")"; }
+# Task 13 (F13): --group-map g=skip leaves the group's chats out and reports it.
+test_import_group_map_skip_reported() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live
+                         out=$(mk_import "$PACK" "$r" --session-id live --group-map repo=skip)
+                         assert_contains "$out" "skipped_groups=repo"; assert_contains "$out" "chats_added=1"; assert_contains "$out" "pending_groups="
+                         assert_no_file "$(mk_projects_dir)/$(mk_slug "$r")-repo/s2.jsonl"
+                         assert_eq "" "$(mk_record_list "$r" chats | grep '^repo	')"; }
+test_import_skipped_groups_empty_otherwise() { src; fx_new; r=$(fx_project ws repo); fx_chat "$r" live
+                         assert_eq "skipped_groups=" "$(mk_import "$PACK" "$r" --session-id live | grep '^skipped_groups=')"; }
+# Task 13 (F13): a pack with a ".." member or an absolute-path member is refused, and nothing changes.
+# _bad_pack <kind> <out>: builds a pack whose extra member is ../evil.txt (dotdot) or an absolute path (abs).
+_bad_pack() { local d="$FX/bad-$1"; rm -rf "$d"; mkdir -p "$d/memkit-pack/chats/1"; printf 'format=1\nproject_id=x\n' > "$d/memkit-pack/manifest.txt"
+              printf '.\n' > "$d/memkit-pack/chats/1/group.txt"; echo '{"cwd":"x"}' > "$d/memkit-pack/chats/1/c1.jsonl"; echo EVIL-TEXT > "$d/evil.txt"
+              case "$1" in
+                dotdot) ( cd "$d/memkit-pack" && tar -czPf "$2" manifest.txt chats ../evil.txt ) 2>/dev/null ;;
+                abs) tar -czPf "$2" -C "$d" memkit-pack "$d/evil.txt" 2>/dev/null ;;
+              esac
+              case "$1" in dotdot) tar -tzf "$2" 2>/dev/null | grep -qx '\.\./evil\.txt' ;; abs) tar -tzf "$2" 2>/dev/null | grep -q '^/.*evil\.txt$' ;; esac; }
+_bad_pack_refused() { fx_new; r=$(fx_project ws); fx_chat "$r" live
+                      if ! _bad_pack "$1" "$FX/bad.tar.gz"; then echo "  skipped: this machine's tar cannot make a pack with a $1 member" >&2; return 0; fi
+                      before=$( { cd "$HOME" && find . -exec ls -ld {} + ; cd "$CLAUDE_CONFIG_DIR" && find . -exec ls -ld {} + ; } | LC_ALL=C sort | cksum)
+                      err=$(mk_import "$FX/bad.tar.gz" "$r" --session-id live 2>&1 >/dev/null); rc=$?
+                      assert_eq 2 "$rc"; assert_contains "$err" "unsafe"
+                      assert_eq "$before" "$( { cd "$HOME" && find . -exec ls -ld {} + ; cd "$CLAUDE_CONFIG_DIR" && find . -exec ls -ld {} + ; } | LC_ALL=C sort | cksum)"; }
+test_import_refuses_dotdot_member() { _bad_pack_refused dotdot; }
+test_import_refuses_absolute_member() { _bad_pack_refused abs; }

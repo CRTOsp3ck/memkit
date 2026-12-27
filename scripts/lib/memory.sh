@@ -197,8 +197,7 @@ mk_memory_merge() {
   [ -d "$inc" ] || { echo "memkit: not a folder: $inc" >&2; return 2; }
   MK_M_FRESH=0
   if [ -d "$mem" ]; then
-    dest="$bk/memory"
-    [ ! -e "$dest" ] || dest="$bk/memory.$$"
+    dest=$(_mk_free_path "$bk/memory")
     mkdir -p -- "$dest" || { echo "memkit: could not make the backups folder $dest" >&2; return 1; }
     _mk_cp -pR "$mem/." "$dest/" || return 1
   else
@@ -281,6 +280,12 @@ _mk_mem_link_target() {
   printf '%s\n' "$1" | sed -n 's/^[^]]*\]\(([^)]*)\).*$/\1/p' | sed 's/^(//; s/)$//'
 }
 
+# _mk_mem_clean_target <link target>: the path part of a link target: a ` "title"` and a `#part` cut off.
+_mk_mem_clean_target() {
+  local t="${1%% \"*}"
+  printf '%s\n' "${t%%#*}"
+}
+
 # _mk_mem_stray_target <MEMORY.md line>: for a list line whose first link is a plain path to a .md file inside
 # the memory folder (no scheme, not starting with # or /, no .. part) and not an area link (<area>/INDEX.md),
 # prints that path with any #anchor cut off. Prints nothing for any other line.
@@ -288,6 +293,7 @@ _mk_mem_stray_target() {
   local l="${1#"${1%%[![:space:]]*}"}" t
   case "$l" in [-*+][[:space:]]*) ;; *) return 0 ;; esac
   t=$(_mk_mem_link_target "$1")
+  t="${t%% \"*}"
   case "$t" in ""|\#*|/*|*:*) return 0 ;; esac
   case "/$t/" in */../*) return 0 ;; esac
   t="${t%%#*}"
@@ -322,7 +328,9 @@ mk_check_drift() {
     name="${rel##*/}"
     case "$rel" in */*) dir="${rel%/*}/" ;; *) dir="" ;; esac
     idx="$mem/${dir}INDEX.md"
-    if [ ! -f "$idx" ] || ! _mk_mem_index_lines "$idx" | grep -Fq -- "]($name)"; then
+    # Any link on an index line counts, with a ` "title"` or a `#part` cut off: `](a.md#when)` is a line for a.md.
+    if [ ! -f "$idx" ] ||
+      ! _mk_mem_index_lines "$idx" | grep -o '[]]([^)]*)' | sed 's/^](//; s/)$//; s/ ".*$//; s/#.*$//' | grep -Fxq -- "$name"; then
       printf 'no-index-line\t%s\n' "$rel"
     fi
     case "$rel" in unsorted/*) printf 'unsorted\t%s\n' "$rel" ;; esac
@@ -334,9 +342,10 @@ EOF2
     rel="${f#"$mem"/}"
     case "$rel" in archive/*) continue ;; esac
     while IFS= read -r line; do
-      t=$(_mk_mem_link_target "$line")
-      [ -n "$t" ] || continue
-      case "$t" in *://*|\#*) continue ;; esac
+      t=$(_mk_mem_clean_target "$(_mk_mem_link_target "$line")")
+      # Only a relative path to a .md file can be dead: a link with a scheme (mailto:, https:), an absolute
+      # path, a #part on its own, or a link to anything else is left alone.
+      case "$t" in ""|*:*|/*) continue ;; *.md) ;; *) continue ;; esac
       [ -e "${f%/*}/$t" ] || printf 'dead-index-line\t%s\t%s\n' "$rel" "$t"
     done <<EOF3
 $(_mk_mem_index_lines "$f")

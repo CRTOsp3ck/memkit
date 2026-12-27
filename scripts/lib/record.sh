@@ -62,8 +62,9 @@ mk_project_id() {
     echo "memkit: $root does not exist; project id not recorded" >&2
   elif [ "$(mk_record_list "$root" id)" != "$id" ] && mkdir -p "$root/.claude" 2>/dev/null; then
     tmp="$file.tmp.$$"
-    { [ -f "$file" ] && grep -v -- "^id$MK_TAB" "$file"; printf 'id%s%s\n' "$MK_TAB" "$id"; } > "$tmp"
-    mv "$tmp" "$file"
+    { { [ ! -f "$file" ] || grep -v -- "^id$MK_TAB" "$file" || [ $? -eq 1 ]; } &&
+      printf 'id%s%s\n' "$MK_TAB" "$id"; } > "$tmp" 2>/dev/null &&
+      mv -f -- "$tmp" "$file" || { rm -f -- "$tmp"; echo "memkit: could not write $file" >&2; return 1; }
   fi
   printf '%s\n' "$id"
 }

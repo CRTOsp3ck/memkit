@@ -46,9 +46,9 @@ _mk_u_chat() {
   elif [ "$(wc -c < "$in")" -gt "$(wc -c < "$dest")" ] && _mk_u_prefix_of "$dest" "$in"; then
     bk=$(_mk_u_backup_dir) || { echo "memkit: could not make the backups folder; $MK_CP_STOPPED" >&2; return 1; }
     mkdir -p -- "$bk/${destdir##*/}" || return 1
-    bf="$bk/${destdir##*/}/$id.jsonl"
-    [ ! -e "$bf" ] || bf="$bf.$$"
+    bf=$(_mk_free_path "$bk/${destdir##*/}/$id.jsonl")
     _mk_cp -p "$dest" "$bf" || return 1
+    MK_U_BACKED=1
     _mk_u_put "$in" "$dest" || return 1
     MK_U_REPLACED=$((MK_U_REPLACED + 1))
     MK_U_WROTE=1
@@ -153,14 +153,27 @@ EOF2
   printf '%s\n' "$f"
 }
 
-# _mk_u_claude_md <unpacked> <root>: prints copied|same|incoming|absent.
+# _mk_u_claude_md <unpacked> <root>: sets MK_U_CLAUDE to copied|same|incoming|absent and, for incoming,
+# MK_U_CLAUDE_IN to the set-aside copy's name. A set-aside copy is never written over. The names
+# CLAUDE.md.incoming, CLAUDE.md.2.incoming, CLAUDE.md.3.incoming, ... are tried in turn: one that already holds
+# exactly the incoming file is named and nothing is written; else the first free name gets the incoming file.
 _mk_u_claude_md() {
-  local in="$1/memkit-pack/CLAUDE.md" out="$2/CLAUDE.md"
-  if [ ! -f "$in" ]; then echo absent
-  elif [ ! -e "$out" ]; then _mk_u_put "$in" "$out" || return 1; echo copied
-  elif cmp -s -- "$in" "$out"; then echo same
-  else _mk_u_put "$in" "$out.incoming" || return 1; echo incoming
+  local in="$1/memkit-pack/CLAUDE.md" out="$2/CLAUDE.md" n=1 name
+  MK_U_CLAUDE="" MK_U_CLAUDE_IN=""
+  if [ ! -f "$in" ]; then MK_U_CLAUDE=absent
+  elif [ ! -e "$out" ]; then _mk_u_put "$in" "$out" || return 1; MK_U_CLAUDE=copied
+  elif cmp -s -- "$in" "$out"; then MK_U_CLAUDE=same
+  else
+    name="CLAUDE.md.incoming"
+    while [ -e "$2/$name" ] || [ -L "$2/$name" ]; do
+      if cmp -s -- "$in" "$2/$name"; then MK_U_CLAUDE=incoming MK_U_CLAUDE_IN="$name"; return 0; fi
+      n=$((n + 1))
+      name="CLAUDE.md.$n.incoming"
+    done
+    _mk_u_put "$in" "$2/$name" || return 1
+    MK_U_CLAUDE=incoming MK_U_CLAUDE_IN="$name"
   fi
+  return 0
 }
 
 # _mk_u_groups <unpacked> <root> <root-folder> <pack> <maps>: imports every chat group.
@@ -168,14 +181,14 @@ _mk_u_groups() {
   local un="$1" root="$2" rootf="$3" pack="$4" maps="$5" proj g n gdir target dest f cdir base cid
   proj=$(mk_projects_dir)
   base="${pack%.tar.gz}-conflicts"
-  MK_U_PENDING=""
+  MK_U_PENDING="" MK_U_SKIPPED_GROUPS=""
   for gdir in "$un"/memkit-pack/chats/*/; do
     [ -f "${gdir}group.txt" ] || continue
     g=$(head -n 1 "${gdir}group.txt")
     n="${gdir%/}"
     n="${n##*/}"
     if target=$(_mk_u_map "$maps" "$g"); then
-      [ "$target" = skip ] && continue
+      if [ "$target" = skip ]; then MK_U_SKIPPED_GROUPS="${MK_U_SKIPPED_GROUPS:+$MK_U_SKIPPED_GROUPS,}$g"; continue; fi
     elif [ "$g" = "." ] || [ -d "$root/$g" ]; then
       target="$g"
     else
@@ -208,9 +221,9 @@ _mk_u_key() {
 # _mk_import_run <pack> <root> <un> <session-id> <maps> <other-ok>
 _mk_import_run() {
   local pack="$1" root="$2" un="$3" sid="$4" maps="$5" other_ok="$6"
-  local manifest="$un/memkit-pack/manifest.txt" pid local_id="" rootf rc claude memout k own=""
+  local manifest="$un/memkit-pack/manifest.txt" pid local_id="" rootf memout k v own=""
   local mem_added mem_same mem_in mem_amb
-  MK_U_ADDED=0 MK_U_SKIPPED=0 MK_U_REPLACED=0 MK_U_CONFLICT=0 MK_U_RISK=0
+  MK_U_ADDED=0 MK_U_SKIPPED=0 MK_U_REPLACED=0 MK_U_CONFLICT=0 MK_U_RISK=0 MK_U_BACKED=0
   MK_U_BACKUP="$root/.claude/memkit-backups/$(_mk_stamp)"
   MK_U_PERIOD=$(_mk_u_cleanup_period)
 
@@ -230,10 +243,12 @@ _mk_import_run() {
   [ -n "$local_id" ] || [ -z "$pid" ] || mk_record_add "$root" id "$pid" || return 1
 
   _mk_u_groups "$un" "$root" "$rootf" "$pack" "$maps" || return 1
-  claude=$(_mk_u_claude_md "$un" "$root") || return 1
+  _mk_u_claude_md "$un" "$root" || return 1
 
   mem_added=0 mem_same=0 mem_in=0 mem_amb=0
   if [ -d "$un/memkit-pack/memory" ]; then
+    # mk_memory_merge copies a memory folder that is already there into the backups folder first.
+    [ ! -d "$root/.claude/memory" ] || MK_U_BACKED=1
     memout=$(mk_memory_merge "$un/memkit-pack/memory" "$root/.claude/memory" "$MK_U_BACKUP") || return 1
     for k in memory_added memory_same memory_incoming memory_ambiguous; do
       v=$(_mk_u_key "$memout" "$k")
@@ -248,8 +263,9 @@ _mk_import_run() {
     "$MK_U_ADDED" "$MK_U_SKIPPED" "$MK_U_REPLACED" "$MK_U_CONFLICT"
   printf 'memory_added=%s\nmemory_same=%s\nmemory_incoming=%s\nmemory_ambiguous=%s\n' \
     "$mem_added" "$mem_same" "$mem_in" "$mem_amb"
-  printf 'claude_md=%s\npending_groups=%s\ncleanup_risk=%s\ncleanup_period=%s\n' \
-    "$claude" "$MK_U_PENDING" "$MK_U_RISK" "$MK_U_PERIOD"
+  printf 'claude_md=%s\nclaude_md_incoming=%s\npending_groups=%s\nskipped_groups=%s\ncleanup_risk=%s\ncleanup_period=%s\n' \
+    "$MK_U_CLAUDE" "$MK_U_CLAUDE_IN" "$MK_U_PENDING" "$MK_U_SKIPPED_GROUPS" "$MK_U_RISK" "$MK_U_PERIOD"
+  if [ "$MK_U_BACKED" = 1 ]; then printf 'backup_dir=%s\n' "$MK_U_BACKUP"; else echo "backup_dir="; fi
   printf 'pack_claude_version=%s\npack_account=%s\n' \
     "$(_mk_u_key "$(cat "$manifest")" claude_version)" "$(_mk_u_key "$(cat "$manifest")" account)"
   [ -z "$sid" ] || own="$(mk_projects_dir)/$rootf/$sid.jsonl"
@@ -283,6 +299,17 @@ mk_import() {
   _mk_refuse_home "$root" && return 2
   [ -f "$pack" ] || { echo "memkit: pack not found: $pack" >&2; return 2; }
   case "$pack" in /*|[A-Za-z]:*) ;; *) pack="$(cd -- "$(dirname -- "$pack")" && pwd)/${pack##*/}" ;; esac
+  # Every member must be a plain relative path: none absolute (/x, C:x) and no ".." part. Checked before anything
+  # is unpacked, so no tar can write outside the unpack folder.
+  if ! terr=$(tar -tzf - < "$pack" 2>&1); then
+    [ -z "$terr" ] || printf '%s\n' "$terr" >&2
+    echo "memkit: this is not a memkit pack, or it cannot be read: $pack" >&2
+    return 2
+  fi
+  if printf '%s\n' "$terr" | grep -Eq '^/|^[A-Za-z]:|^\\|(^|/)\.\.(/|$)'; then
+    echo "memkit: this pack holds an unsafe path (absolute, or with a .. part), so it was not imported: $pack" >&2
+    return 2
+  fi
   un=$(mktemp -d "${TMPDIR:-/tmp}/memkit-unpack.XXXXXX") || return 1
   # Read through stdin, so the pack's path never reaches tar (GNU tar reads "C:..." as a remote host).
   # When tar fails, its own message is shown first.

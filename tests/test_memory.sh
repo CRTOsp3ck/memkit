@@ -327,3 +327,18 @@ dead-index-line	promo/INDEX.md	gone.md" "$(mk_check_drift "$m")"
                          case "$(mk_check_drift "$m")" in *$'\r'*) fail "a carriage return in check-drift's output" ;; esac; }
 test_review_list_on_crlf_memory() { _mem_setup; mkdir -p "$m"; _mf "$m/x/a.md" $'---\nname: a\nmodified: 2026-02-01\n---\n**Review by:** 2026-01-01'; _crlf "$m/x/a.md"
                          assert_eq "overdue	2026-01-01	2026-02-01	x/a.md" "$(mk_review_list "$m" 2026-12-26)"; }
+
+# Task 13 (F10): an index line whose link has a #part or a "title" is a good line; a link with a scheme
+# (mailto:, https:) or one that is not a relative .md path is never a dead line.
+test_drift_link_with_fragment_or_title() { _dr_setup; _mf "$m/promo/b.md" body; _mf "$m/promo/c.md" body
+                         echo "- [b](b.md#when) — b" >> "$m/promo/INDEX.md"; echo '- [c](c.md "the c note") — c' >> "$m/promo/INDEX.md"
+                         assert_eq "" "$(mk_check_drift "$m")"
+                         echo "- [gone](gone.md#x) — g" >> "$m/promo/INDEX.md"; echo '- [gone2](gone2.md "t") — g' >> "$m/promo/INDEX.md"
+                         assert_eq "dead-index-line	promo/INDEX.md	gone.md
+dead-index-line	promo/INDEX.md	gone2.md" "$(mk_check_drift "$m")"; }
+test_drift_scheme_and_non_md_links_not_dead() { _dr_setup
+                         for l in "- [mail](mailto:me@example.com)" "- [web](https://example.com/x.md)" "- [ftp](ftp://h/x.md)" "- [n](notes.txt)" \
+                                  "- [d](docs/)" "- [s](#section)" "- [w](C:/x/y.md)"; do printf '%s\n' "$l" >> "$m/promo/INDEX.md"; done
+                         assert_eq "" "$(mk_check_drift "$m")"
+                         echo "- [g](../other/gone.md)" >> "$m/promo/INDEX.md"
+                         assert_eq "dead-index-line	promo/INDEX.md	../other/gone.md" "$(mk_check_drift "$m")"; }

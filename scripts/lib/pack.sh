@@ -107,7 +107,7 @@ _mk_export_run() {
     done <<EOF3
 $(find "$stage/memkit-pack/memory" -type l)
 EOF3
-    mem_files=$(find "$root/.claude/memory" -type f | wc -l | tr -d ' ')
+    mem_files=$(find "$stage/memkit-pack/memory" -type f | wc -l | tr -d ' ')
   fi
   if [ -f "$root/CLAUDE.md" ]; then _mk_cp -p "$root/CLAUDE.md" "$stage/memkit-pack/CLAUDE.md" || return 1; fi
 
@@ -245,8 +245,9 @@ mk_export() {
   done
   case "$since" in
     "") ;;
-    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
-    *) rm -rf "$stage"; echo "memkit: --since needs a date like 2026-01-31" >&2; return 2 ;;
+    [0-9][0-9][0-9][0-9]-0[1-9]-0[1-9]|[0-9][0-9][0-9][0-9]-0[1-9]-[12][0-9]|[0-9][0-9][0-9][0-9]-0[1-9]-3[01]) ;;
+    [0-9][0-9][0-9][0-9]-1[0-2]-0[1-9]|[0-9][0-9][0-9][0-9]-1[0-2]-[12][0-9]|[0-9][0-9][0-9][0-9]-1[0-2]-3[01]) ;;
+    *) rm -rf "$stage"; echo "memkit: --since needs a real date like 2026-01-31 (month 01-12, day 01-31)" >&2; return 2 ;;
   esac
   if [ ! -d "$root" ]; then
     rm -rf "$stage"

@@ -173,3 +173,28 @@ test_export_pack_in_git() { fx_new; mono="$FX/mono"; mkdir -p "$mono/packages/ga
                          mkdir -p "$FX/plain"; out=$(mk_export "$r" --out "$FX/plain" 2>/dev/null); assert_contains "$out" "pack_in_git=no"
                          out=$(mk_export "$r" --out "$FX/plain/new/deep" 2>/dev/null); assert_contains "$out" "pack_in_git=no"
                          out=$(mk_export "$r" --out "$mono/new/deep" 2>/dev/null); assert_contains "$out" "pack_in_git=yes"; }
+
+# Task 13: --since must be a real date (month 01-12, day 01-31).
+test_export_since_refuses_bad_date() { fx_new; r=$(fx_project ws); fx_chat "$r" s1
+                         for d in 2026-13-01 2026-00-10 2026-01-32 2026-01-00 2026-13-99 26-01-01 2026-1-01; do
+                           assert_exit 2 mk_export "$r" --since "$d"
+                         done
+                         assert_eq "" "$(find "$r" -name '*.tar.gz')"
+                         out=$(mk_export "$r" --since 2026-12-31 2>/dev/null) || fail "a real date was refused"; }
+# Task 13: memory_files counts the files packed, also when the memory folder is a symbolic link.
+test_export_memory_files_through_link() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; mkdir -p "$FX/mem/promo" "$r/.claude"
+                         echo a > "$FX/mem/promo/a.md"; echo b > "$FX/mem/b.md"; ln -s "$FX/mem" "$r/.claude/memory"
+                         out=$(mk_export "$r" 2>/dev/null); p=$(printf '%s\n' "$out" | sed -n 's/^pack=//p')
+                         # The two memories and the .memkit-id that export writes.
+                         assert_contains "$out" "memory_files=3"; assert_eq 3 "$(tar -tzf "$p" | grep -c '^memkit-pack/memory/.*[^/]$')"; }
+# Task 13 (F13): the pack holds only the manifest, CLAUDE.md, memory and chats; nothing else from .claude/.
+test_export_pack_holds_only_pack_files() { fx_new; r=$(fx_project ws); fx_chat "$r" s1; fx_memory "$r" promo recon; echo notes > "$r/CLAUDE.md"
+                         mk_record_add "$r" reviewed recon.md 2026-01-01; mkdir -p "$r/.claude/memkit-backups/20260101-000000"
+                         echo old > "$r/.claude/memkit-backups/20260101-000000/x.md"; echo '{"autoMemoryDirectory":"x"}' > "$r/.claude/settings.local.json"
+                         echo stray > "$r/.claude/stray.txt"; mkdir -p "$r/.claude/other"; echo s > "$r/.claude/other/s.md"; echo top > "$r/top.txt"
+                         p=$(mk_export "$r" 2>/dev/null | sed -n 's/^pack=//p')
+                         bad=$(tar -tzf "$p" | grep -v -e '^memkit-pack/$' -e '^memkit-pack/manifest\.txt$' -e '^memkit-pack/CLAUDE\.md$' \
+                               -e '^memkit-pack/memory/' -e '^memkit-pack/chats/')
+                         assert_eq "" "$bad"
+                         assert_eq "" "$(tar -tzf "$p" | grep -e memkit.local -e memkit-backups -e settings.local -e stray -e 'other/' -e top.txt)"
+                         assert_contains "$(tar -tzf "$p")" "memkit-pack/memory/promo/recon.md"; }
