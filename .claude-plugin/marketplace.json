@@ -1,14 +1,14 @@
 {
   "name": "memkit",
   "description": "Marketplace for the memkit plugin",
-  "owner": {
-    "name": "memkit"
-  },
+  "owner": { "name": "sp3ck" },
   "plugins": [
     {
       "name": "memkit",
-      "description": "Project memory kept in the project folder and filed by area, plus packs that carry a project's memory and chats between devices.",
+      "description": "For Claude Code. Project memory kept in the project folder and filed by area, plus packs that carry a project's memory and chats between your own devices.",
       "version": "0.1.0",
+      "author": { "name": "sp3ck" },
+      "license": "MIT",
       "source": "./"
     }
   ]

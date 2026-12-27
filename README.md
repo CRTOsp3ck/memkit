@@ -7,13 +7,19 @@ memkit is a plugin for Claude Code. It does two jobs.
 
 It is for you if you use Claude Code on more than one device, or want your project memory in one tidy place. It is not a sync service and it does not share anything with other people.
 
+memkit works in Claude Code only: the terminal, the IDE extensions and the desktop app's Code tab. Its commands run a shell script on your own computer and work on the files Claude Code keeps there. In claude.ai chat and in Cowork there are no such files to work on, so the commands cannot do their job there.
+
 ## Install
 
 You need Claude Code. Pick one way.
 
-From a git URL:
+From GitHub, inside a session (Claude Code 2.1.275 or later):
 
-    claude plugin marketplace add <git-url-of-this-repo>
+    /plugin install memkit --marketplace CRTOsp3ck/memkit
+
+From GitHub, in your shell:
+
+    claude plugin marketplace add CRTOsp3ck/memkit
     claude plugin install memkit@memkit
 
 From a local folder (use a full path):
@@ -75,11 +81,44 @@ Import finds the chat folder that holds a chat started in the project root (if t
 
 Import prints `cleanup_period` (the days from your user `settings.json`, 30 if unset) and `cleanup_risk` (how many imported chats are already older than that). Claude Code deletes chats older than that when it starts, so those chats may vanish. If you want to keep them, raise `cleanupPeriodDays` in your user `settings.json` yourself. The script never changes it.
 
+## What it runs, reads and writes
+
+Everything memkit does happens on your own computer.
+
+**Runs.** One bash script, `scripts/memkit.sh`, with the files in `scripts/lib/`. Claude runs it when you use a memkit command, and Claude Code shows you each command. The script calls only standard tools such as `tar`, `find`, `grep`, `sed`, `awk`, `sort`, `cmp` and `git` (and `cygpath` on Windows). It removes only files it made itself in that run: temporary files, or a pack that failed part-way. There are no hooks, no MCP servers and no background jobs. Nothing is downloaded or installed.
+
+**Network.** None. No part of memkit opens a network connection or sends anything anywhere.
+
+**Reads.**
+
+- This project's chat files in Claude Code's own chat store (`~/.claude/projects/`, or the folder `CLAUDE_CONFIG_DIR` names). memkit reads the folder names written in each chat to tell which chats belong to the project, and export copies those chats into the pack.
+- This project's old memory files in that same store, so setup can copy them into the project.
+- The project's `CLAUDE.md`, `.claude/memory/` and `.claude/settings.local.json`.
+- Two values in your user `settings.json`, read only: `cleanupPeriodDays` and `blockReadsOutsideWorkingDirectories`.
+
+**Writes.**
+
+- In the project: `.claude/memory/`, `.claude/memkit.local`, `.claude/memkit-backups/`, and set-aside copies (see Where things live).
+- `CLAUDE.md` in the project root. Each change is shown to you first.
+- `.claude/settings.local.json` in the project, in its child repos, and in sub-folders you name: the key `autoMemoryDirectory`, which tells Claude Code to keep this project's memory in `.claude/memory/`. Setup lists these files and waits for your yes.
+- `.git/info/exclude` in the repository that holds the project, so the files above stay out of git.
+- The pack file, where you say.
+- On import: the pack's chats, into this project's folder in Claude Code's chat store, and a `-conflicts` folder next to the pack when chats differ on both devices.
+
+**Settings it may ask to change.** Two, each only after it shows you the exact change and you say yes:
+
+- `permissions.additionalDirectories` in a child repo's `.claude/settings.local.json`, to add the project's memory folder. This lets a session started in the child repo read the project memory.
+- `cleanupPeriodDays` in your user `settings.json`, during import, so Claude Code does not delete old imported chats.
+
+memkit changes no other setting, and none without your yes.
+
 ## Privacy
 
 This pack holds your Claude account id, your organisation id, and everything pasted into these chats. Keep it on your own devices. Do not share it.
 
 Moving chats between a work device and a personal one is your call, under your employer's rules. The pack is not encrypted. `/memkit:export` asks before it puts a pack inside the project folder.
+
+memkit collects nothing and sends nothing. See [PRIVACY.md](PRIVACY.md).
 
 ## What it will never do
 
@@ -115,6 +154,10 @@ The plugin commands keep these out of git for you, through git's own exclude fil
 - The pack holds the export session's own chat only up to the moment of packing.
 - The home folder cannot be a project: every chat on the device would count as its chats.
 - A project inside a larger git repository is kept out of that repository's commits through the repository's exclude file, not a `.gitignore`.
+
+## Help and problems
+
+Report a problem or ask a question at https://github.com/CRTOsp3ck/memkit/issues. Do not attach a pack or paste chat text there: both can hold private data.
 
 ## Tests
 
